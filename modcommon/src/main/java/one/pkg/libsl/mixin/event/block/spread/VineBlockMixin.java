@@ -157,7 +157,8 @@ public class VineBlockMixin {
             BlockState state,
             int i
     ) {
-        if (!BlockSpreadEvent.EVENT.invoker().onBlockSpread(instance, state, source, target))
+        if (!BlockSpreadEvent.EVENT.canSkip() &&
+                !BlockSpreadEvent.EVENT.invoker().onBlockSpread(instance, state, source, target))
             return false;
 
         return instance.setBlock(target, state, i);

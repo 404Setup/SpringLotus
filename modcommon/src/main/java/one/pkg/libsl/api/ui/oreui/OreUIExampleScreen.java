@@ -47,7 +47,11 @@ public class OreUIExampleScreen extends Screen {
         int listY = 40;
         int listHeight = this.height - listY - 50;
 
-        if (listHeight <= 0) return;
+        if (listHeight <= 0) {
+            this.scrollList = null;
+            this.addRenderableWidget(OreUIButton.oreUIBuilder(CommonComponents.GUI_BACK, _ -> this.minecraft.gui.setScreen(this.lastScreen)).pos(this.width / 2 - 100, this.height - 40).size(200, 24).style(OreUIButton.Style.GREEN).build());
+            return;
+        }
 
         scrollList = OreUIScrollList.builder()
                 .pos(listX, listY)

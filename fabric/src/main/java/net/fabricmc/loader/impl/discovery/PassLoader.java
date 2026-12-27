@@ -63,13 +63,15 @@ public class PassLoader {
      * @param jarFiles  The JAR files to load.
      */
     public static void loadNestedJars(File... jarFiles) {
-        try {
-            for (File jarFile : jarFiles) {
+        if (jarFiles == null) return;
+        for (File jarFile : jarFiles) {
+            if (jarFile == null || !jarFile.exists()) continue;
+            try {
                 FabricLauncherBase.getLauncher().addToClassPath(jarFile.toPath());
-                logger.info("Extracted and added nested JAR to classpath: {}", jarFile.getName());
+                logger.info("Added nested JAR to classpath: {}", jarFile.getName());
+            } catch (Exception e) {
+                logger.error("Failed to load nested JAR {}: {}", jarFile.getName(), e.getMessage(), e);
             }
-        } catch (Exception e) {
-            logger.error("Failed to load nested JARs: {}", e.getMessage(), e);
         }
     }
 
@@ -79,18 +81,25 @@ public class PassLoader {
      * @param container  The mod container to add.
      * @return True if successful, false otherwise.
      */
-    public static boolean addModContainer(ModContainerImpl container) {
+    public static synchronized boolean addModContainer(ModContainerImpl container) {
         try {
             FabricLoaderImpl loader = (FabricLoaderImpl) FabricLoader.getInstance();
 
             List<ModContainerImpl> mods = (List<ModContainerImpl>) modsField.get(loader);
             Map<String, ModContainerImpl> modMap = (Map<String, ModContainerImpl>) modMapField.get(loader);
 
-            mods.add(container);
-
             LoaderModMetadata metadata = container.getMetadata();
             String modId = metadata.getId();
+            if (modMap.containsKey(modId)) {
+                logger.warn("Mod container for {} is already registered", modId);
+                return false;
+            }
+
             modMap.put(modId, container);
+            for (String alias : metadata.getProvides()) {
+                modMap.putIfAbsent(alias, container);
+            }
+            mods.add(container);
 
             logger.info("Successfully added mod container for {} to Fabric Loader", modId);
             return true;
@@ -108,16 +117,15 @@ public class PassLoader {
      */
     @Nullable
     public static LoaderModMetadata loadMetadataFromJar(@NotNull File jarFile) {
-        try {
-            try (ZipFile zip = new ZipFile(jarFile)) {
-                ZipEntry entry = zip.getEntry("fabric.mod.json");
-                if (entry == null) throw new IllegalArgumentException("No fabric.mod.json found in JAR");
+        try (ZipFile zip = new ZipFile(jarFile)) {
+            ZipEntry entry = zip.getEntry("fabric.mod.json");
+            if (entry == null) throw new IllegalArgumentException("No fabric.mod.json found in JAR");
 
-                VersionOverrides versionOverrides = new VersionOverrides();
-
-                DependencyOverrides depOverrides = new DependencyOverrides(Path.of(""));
+            VersionOverrides versionOverrides = new VersionOverrides();
+            DependencyOverrides depOverrides = new DependencyOverrides(FabricLoader.getInstance().getConfigDir());
+            try (var in = zip.getInputStream(entry)) {
                 LoaderModMetadata metadata = ModMetadataParser.parseMetadata(
-                        zip.getInputStream(entry),
+                        in,
                         jarFile.getName(),
                         List.of(),
                         versionOverrides,

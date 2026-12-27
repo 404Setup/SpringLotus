@@ -1,6 +1,7 @@
 {
   "pack": {
-    "description": "LibSL NeoForge Resources",
-    "pack_format": 34
+    "description": "SpringLotus NeoForge Resources",
+    "min_format": [88, 0],
+    "max_format": [88, 0]
   }
 }

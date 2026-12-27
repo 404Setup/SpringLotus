@@ -18,6 +18,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
@@ -42,9 +43,12 @@ public class OreUIDialog extends Screen {
     private final Screen lastScreen;
     private final Component styledTitle;
     private final List<AbstractWidget> customWidgets = new ArrayList<>();
+    private int preferredWidth = 300;
+    private int preferredHeight = 200;
     private int modalWidth = 300;
     private int modalHeight = 200;
     private Component content;
+    private List<FormattedCharSequence> cachedContentLines = List.of();
     private Runnable onConfirm;
     private Runnable onCancel;
     private boolean showCancel = true;
@@ -79,6 +83,8 @@ public class OreUIDialog extends Screen {
      * @return This dialog instance.
      */
     public OreUIDialog setDimensions(int width, int height) {
+        this.preferredWidth = width;
+        this.preferredHeight = height;
         this.modalWidth = width;
         this.modalHeight = height;
         return this;
@@ -92,6 +98,7 @@ public class OreUIDialog extends Screen {
      */
     public OreUIDialog content(Component content) {
         this.content = content;
+        this.cachedContentLines = List.of();
         return this;
     }
 
@@ -177,21 +184,30 @@ public class OreUIDialog extends Screen {
         return widget;
     }
 
+    private float computeAnimProgress() {
+        long now = System.currentTimeMillis();
+        return isClosing
+                ? 1.0f - Math.min(1.0f, (now - closeTime) / 150.0f)
+                : Math.min(1.0f, (now - openTime) / 150.0f);
+    }
+
     @Override
     protected void init() {
         this.clearWidgets();
         super.init();
-        this.openTime = System.currentTimeMillis();
+        if (this.openTime == 0L) {
+            this.openTime = System.currentTimeMillis();
+        }
 
-        int maxAllowedHeight = this.height - 40;
+        int maxAllowedWidth = Math.max(60, this.width - 20);
+        int maxAllowedHeight = Math.max(90, this.height - 40);
 
         int contentHeight = 0;
-        int calculatedWidth = 200;
+        int calculatedWidth = Math.max(200, this.preferredWidth);
 
         if (this.content != null) {
-            int maxTextW = Math.max(200, this.width / 2);
-            List<net.minecraft.util.FormattedCharSequence> lines = this.minecraft.font.split(this.content, maxTextW);
-            contentHeight = lines.size() * 12 + 10;
+            int maxTextW = Math.max(40, Math.min(maxAllowedWidth - 40, Math.max(200, this.width / 2)));
+            List<FormattedCharSequence> lines = this.minecraft.font.split(this.content, maxTextW);
             for (var line : lines) {
                 calculatedWidth = Math.max(calculatedWidth, this.minecraft.font.width(line) + 40);
             }
@@ -202,48 +218,54 @@ public class OreUIDialog extends Screen {
             contentHeight += this.imageHeight + 10;
         }
 
-        int customWidgetsHeight = 0;
         for (AbstractWidget w : customWidgets) {
             calculatedWidth = Math.max(calculatedWidth, w.getWidth() + 40);
-            customWidgetsHeight = Math.max(customWidgetsHeight, w.getY() + w.getHeight());
         }
 
-        if (this.modalWidth < calculatedWidth) {
-            this.modalWidth = calculatedWidth;
-        }
-        int neededHeight = 40 + contentHeight + customWidgetsHeight + 50;
-        if (this.modalHeight < neededHeight || (this.modalHeight == 200 && neededHeight < 200)) {
-            this.modalHeight = neededHeight;
-        }
+        this.modalWidth = Math.min(maxAllowedWidth, calculatedWidth);
 
-        if (this.modalHeight > maxAllowedHeight) {
-            this.maxScroll = neededHeight - maxAllowedHeight;
-            this.modalHeight = maxAllowedHeight;
+        if (this.content != null) {
+            int wrapWidth = Math.max(1, this.modalWidth - 40);
+            this.cachedContentLines = this.minecraft.font.split(this.content, wrapWidth);
+            contentHeight += this.cachedContentLines.size() * 12 + 10;
         } else {
-            this.maxScroll = 0;
+            this.cachedContentLines = List.of();
         }
+
+        int neededHeight = 40 + contentHeight + 50;
+        int desiredHeight = (this.preferredHeight == 200 && neededHeight < 200)
+                ? neededHeight
+                : Math.max(this.preferredHeight, neededHeight);
+
+        this.modalHeight = Math.min(maxAllowedHeight, desiredHeight);
+        this.maxScroll = Math.max(0, neededHeight - this.modalHeight);
+        this.scrollOffset = Math.clamp(this.scrollOffset, 0, this.maxScroll);
 
         int startX = (this.width - this.modalWidth) / 2;
         int startY = (this.height - this.modalHeight) / 2;
 
-        int btnWidth = showCancel ? Math.min(100, (this.modalWidth - 40) / 2) : Math.min(200, this.modalWidth - 40);
+        int innerWidth = Math.max(20, this.modalWidth - 40);
+        int btnWidth = showCancel ? Math.max(10, Math.min(100, (innerWidth - 10) / 2)) : Math.min(200, innerWidth);
         int btnY = startY + this.modalHeight - 34;
 
         if (showCancel) {
             int totalWidth = btnWidth * 2 + 10;
             int btnStartX = startX + (this.modalWidth - totalWidth) / 2;
             super.addRenderableWidget(OreUIButton.oreUIBuilder(cancelText, b -> {
+                if (isClosing) return;
                 if (onCancel != null) onCancel.run();
                 this.close();
             }).pos(btnStartX, btnY).size(btnWidth, 24).style(OreUIButton.Style.FLAT).build());
 
             super.addRenderableWidget(OreUIButton.oreUIBuilder(confirmText, b -> {
+                if (isClosing) return;
                 if (onConfirm != null) onConfirm.run();
                 this.close();
             }).pos(btnStartX + btnWidth + 10, btnY).size(btnWidth, 24).style(OreUIButton.Style.GREEN).build());
         } else {
             int btnStartX = startX + (this.modalWidth - btnWidth) / 2;
             super.addRenderableWidget(OreUIButton.oreUIBuilder(confirmText, b -> {
+                if (isClosing) return;
                 if (onConfirm != null) onConfirm.run();
                 this.close();
             }).pos(btnStartX, btnY).size(btnWidth, 24).style(OreUIButton.Style.GREEN).build());
@@ -251,6 +273,14 @@ public class OreUIDialog extends Screen {
 
         for (AbstractWidget w : customWidgets) {
             super.addRenderableWidget(w);
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (isClosing && computeAnimProgress() <= 0.0f) {
+            this.minecraft.gui.setScreen(this.lastScreen);
         }
     }
 
@@ -282,22 +312,12 @@ public class OreUIDialog extends Screen {
         // Do nothing here to prevent double rendering.
     }
 
-    private void drawModalBackground(@NonNull GuiGraphicsExtractor extractor, float partialTick) {
-        float animProgress = isClosing ?
-                1.0f - Math.min(1.0f, (System.currentTimeMillis() - closeTime) / 150.0f) :
-                Math.min(1.0f, (System.currentTimeMillis() - openTime) / 150.0f);
-
-        if (isClosing && animProgress <= 0) {
-            this.minecraft.gui.setScreen(this.lastScreen);
-            return;
-        }
-
+    private void drawModalBackground(@NonNull GuiGraphicsExtractor extractor, float animProgress) {
         int alpha = (int) (0xAA * animProgress);
         extractor.fill(0, 0, this.width, this.height, (alpha << 24));
 
         int startX = (this.width - this.modalWidth) / 2;
         int startY = (this.height - this.modalHeight) / 2;
-
 
         int bgColor = 0xFF313233;
         extractor.fill(startX, startY, startX + this.modalWidth, startY + this.modalHeight, bgColor);
@@ -311,7 +331,6 @@ public class OreUIDialog extends Screen {
                 startX + this.modalWidth / 2,
                 startY + (titleHeight - 8) / 2, this.styledTitle
         );
-
 
         extractor.fill(startX, startY, startX + this.modalWidth,
                 startY + 2, 0x33FFFFFF);
@@ -327,34 +346,47 @@ public class OreUIDialog extends Screen {
     public void extractRenderState(@NonNull GuiGraphicsExtractor extractor,
                                    int mouseX, int mouseY, float partialTick) {
         if (this.lastScreen != null) {
-            this.lastScreen.extractBackground(extractor, mouseX, mouseY, partialTick);
-            this.lastScreen.extractRenderState(extractor, mouseX, mouseY, partialTick);
+            this.lastScreen.extractBackground(extractor, -1, -1, partialTick);
+            this.lastScreen.extractRenderState(extractor, -1, -1, partialTick);
         }
 
-        drawModalBackground(extractor, partialTick);
+        float animProgress = computeAnimProgress();
+        if (isClosing && animProgress <= 0.0f) {
+            this.minecraft.execute(() -> {
+                if (this.minecraft.gui.screen() == this) {
+                    this.minecraft.gui.setScreen(this.lastScreen);
+                }
+            });
+            return;
+        }
 
-        float animProgress = isClosing ?
-                1.0f - Math.min(1.0f, (System.currentTimeMillis() - closeTime) / 150.0f) :
-                Math.min(1.0f, (System.currentTimeMillis() - openTime) / 150.0f);
+        drawModalBackground(extractor, animProgress);
 
         if (animProgress >= 0.1f) {
             int startX = (this.width - this.modalWidth) / 2;
             int startY = (this.height - this.modalHeight) / 2;
             int textY = startY + 40 + 15 - this.scrollOffset;
+            int scissorTop = startY + 40;
+            int scissorBottom = startY + this.modalHeight - 40;
 
-            extractor.enableScissor(startX, startY + 40, startX + this.modalWidth, startY + this.modalHeight - 40);
+            if (scissorBottom > scissorTop) {
+                extractor.enableScissor(startX, scissorTop, startX + this.modalWidth, scissorBottom);
+                try {
+                    if (this.image != null) {
+                        int imgX = startX + (this.modalWidth - this.imageWidth) / 2;
+                        extractor.blit(this.image, imgX, textY, 0, 0, this.imageWidth, this.imageHeight, this.imageWidth, this.imageHeight);
+                        textY += this.imageHeight + 10;
+                    }
 
-            if (this.image != null) {
-                int imgX = startX + (this.modalWidth - this.imageWidth) / 2;
-                extractor.blit(this.image, imgX, textY, 0, 0, this.imageWidth, this.imageHeight, this.imageWidth, this.imageHeight);
-                textY += this.imageHeight + 10;
-            }
-
-            if (this.content != null) {
-                List<net.minecraft.util.FormattedCharSequence> lines = this.minecraft.font.split(this.content, this.modalWidth - 40);
-                for (var line : lines) {
-                    extractor.textRenderer().accept(TextAlignment.LEFT, startX + 20, textY, line);
-                    textY += 12;
+                    if (!this.cachedContentLines.isEmpty()) {
+                        var textCollector = extractor.textRenderer();
+                        for (var line : this.cachedContentLines) {
+                            textCollector.accept(TextAlignment.LEFT, startX + 20, textY, line);
+                            textY += 12;
+                        }
+                    }
+                } finally {
+                    extractor.disableScissor();
                 }
             }
 
@@ -363,37 +395,35 @@ public class OreUIDialog extends Screen {
             // If they are to be scrolled, we would need to manually draw them or adjust their Y.
             // For now, only text and image scroll.
 
-            extractor.disableScissor();
-
             super.extractRenderState(extractor, mouseX, mouseY, partialTick);
 
-            if (this.maxScroll > 0) {
+            if (this.maxScroll > 0 && scissorBottom > scissorTop) {
                 int scrollbarWidth = 4;
                 int scrollbarX = startX + this.modalWidth - 6;
 
                 int trackColor = 0xFF1E1E1F;
                 int trackInnerColor = 0xFF48494A;
 
-                int listHeight = this.modalHeight - 80;
-                int scrollYStart = startY + 40;
-                int scrollYEnd = startY + this.modalHeight - 40;
+                int listHeight = scissorBottom - scissorTop;
 
                 // Draw track
-                extractor.fill(scrollbarX, scrollYStart, scrollbarX + scrollbarWidth, scrollYEnd, trackColor);
-                extractor.fill(scrollbarX + 1, scrollYStart, scrollbarX + scrollbarWidth - 1, scrollYEnd, trackInnerColor);
+                extractor.fill(scrollbarX, scissorTop, scrollbarX + scrollbarWidth, scissorBottom, trackColor);
+                extractor.fill(scrollbarX + 1, scissorTop, scrollbarX + scrollbarWidth - 1, scissorBottom, trackInnerColor);
 
                 // Draw thumb
                 int totalHeight = listHeight + this.maxScroll;
-                int thumbHeight = Math.max(8, (int) ((float) listHeight * listHeight / totalHeight));
-                int thumbY = scrollYStart + (int) ((float)
-                        (listHeight - thumbHeight) * this.scrollOffset / this.maxScroll);
+                int thumbHeight = Math.min(listHeight, Math.max(8, (int) ((float) listHeight * listHeight / totalHeight)));
+                int travel = Math.max(0, listHeight - thumbHeight);
+                int thumbY = scissorTop + (int) ((float) travel * this.scrollOffset / this.maxScroll);
 
                 boolean hovered = mouseX >= scrollbarX && mouseX <= scrollbarX + scrollbarWidth &&
-                        mouseY >= scrollYStart && mouseY <= scrollYEnd;
+                        mouseY >= scissorTop && mouseY <= scissorBottom;
                 int thumbColor = hovered ? 0xFFFFFFFF : 0xFFD0D1D4;
 
-                extractor.fill(scrollbarX + 1, thumbY + 1, scrollbarX + scrollbarWidth - 1,
-                        thumbY + thumbHeight - 1, thumbColor);
+                if (thumbHeight > 2) {
+                    extractor.fill(scrollbarX + 1, thumbY + 1, scrollbarX + scrollbarWidth - 1,
+                            thumbY + thumbHeight - 1, thumbColor);
+                }
             }
         }
     }

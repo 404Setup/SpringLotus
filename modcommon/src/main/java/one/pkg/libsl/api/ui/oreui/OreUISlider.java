@@ -48,7 +48,7 @@ public class OreUISlider extends AbstractSliderButton {
      * @param value   The initial value.
      */
     public OreUISlider(int x, int y, int width, int height, Component message, double value) {
-        super(x, y, width, height, message, value);
+        super(x, y, width, height, message, Double.isFinite(value) ? Math.clamp(value, 0.0, 1.0) : 0.0);
         updateCachedMessages();
     }
 
@@ -98,38 +98,43 @@ public class OreUISlider extends AbstractSliderButton {
         boolean disabled = !active;
         boolean hovered = isHoveredOrFocused() || isHovered();
 
+        double targetValue = Double.isFinite(this.value) ? Math.clamp(this.value, 0.0, 1.0) : 0.0;
         if (this.displayedValue == -1.0) {
-            this.displayedValue = this.value;
+            this.displayedValue = targetValue;
         }
-        this.displayedValue = net.minecraft.util.Mth.lerp(0.4, this.displayedValue, this.value);
-        if (Math.abs(this.displayedValue - this.value) < 0.01) {
-            this.displayedValue = this.value;
+        this.displayedValue = net.minecraft.util.Mth.lerp(0.4, this.displayedValue, targetValue);
+        if (Math.abs(this.displayedValue - targetValue) < 0.01) {
+            this.displayedValue = targetValue;
         }
+        this.displayedValue = Math.clamp(this.displayedValue, 0.0, 1.0);
 
         extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
                 .accept(TextAlignment.RIGHT, x + width, y,
                         disabled ? cachedMessageInactive : cachedMessageActive);
 
         int trackHeight = 8;
-        int trackY = y + 20 + (height - 20 - trackHeight) / 2;
         int thumbWidth = 18;
-        int thumbHeight = 18;
+        int thumbHeight = Math.min(18, Math.max(8, height));
+        int labelSpace = height >= 38 ? 20 : Math.max(0, height - thumbHeight);
+        int trackY = y + labelSpace + (height - labelSpace - trackHeight) / 2;
+        int thumbY = y + labelSpace + (height - labelSpace - thumbHeight) / 2;
 
         int trackBorderColor = disabled ? 0xFF8C8D90 : 0xFF1E1E1F;
         int trackBgColor = disabled ? 0xFFCFD0D4 : 0xFF8C8D90;
         int trackProcessColor = disabled ? 0xFFCFD0D4 : 0xFF3C8527;
 
         extractor.fill(x, trackY, x + width, trackY + trackHeight, trackBorderColor);
-        extractor.fill(x + 2, trackY + 2, x + width - 2, trackY + trackHeight - 2, trackBgColor);
+        if (width > 4) {
+            extractor.fill(x + 2, trackY + 2, x + width - 2, trackY + trackHeight - 2, trackBgColor);
 
-        int fillWidth = (int) (this.displayedValue * (width - 4));
-        if (fillWidth > 0) {
-            extractor.fill(x + 2, trackY + 2, x + 2 + fillWidth,
-                    trackY + trackHeight - 2, trackProcessColor);
+            int fillWidth = (int) (this.displayedValue * (width - 4));
+            if (fillWidth > 0) {
+                extractor.fill(x + 2, trackY + 2, x + 2 + fillWidth,
+                        trackY + trackHeight - 2, trackProcessColor);
+            }
         }
 
-        int thumbX = x + (int) (this.displayedValue * (width - thumbWidth));
-        int thumbY = y + 20 + (height - 20 - thumbHeight) / 2;
+        int thumbX = x + (int) (this.displayedValue * Math.max(0, width - thumbWidth));
 
         int thumbBorderColor = disabled ? 0xFF8C8D90 : 0xFF1E1E1F;
         int thumbBgColor = disabled ? 0xFFCFD0D4 : (hovered ? 0xFFB1B2B5 : 0xFFD0D1D4);

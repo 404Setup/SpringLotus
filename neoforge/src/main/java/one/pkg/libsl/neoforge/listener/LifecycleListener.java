@@ -10,6 +10,7 @@
 
 package one.pkg.libsl.neoforge.listener;
 
+import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.*;
@@ -20,14 +21,16 @@ import one.pkg.libsl.api.event.lifecycle.ServerLifecycleEvents;
 public class LifecycleListener {
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event) {
-        ServerLevelEvents.LOAD.invoker().onLevelLoad(event.getLevel().getServer(),
-                event.getLevel());
+        if (event.getLevel() instanceof ServerLevel serverLevel) {
+            ServerLevelEvents.LOAD.invoker().onLevelLoad(serverLevel.getServer(), serverLevel);
+        }
     }
 
     @SubscribeEvent
     public static void onLevelUnload(LevelEvent.Unload event) {
-        ServerLevelEvents.UNLOAD.invoker().onLevelUnload(event.getLevel().getServer(),
-                event.getLevel());
+        if (event.getLevel() instanceof ServerLevel serverLevel) {
+            ServerLevelEvents.UNLOAD.invoker().onLevelUnload(serverLevel.getServer(), serverLevel);
+        }
     }
 
     @SubscribeEvent

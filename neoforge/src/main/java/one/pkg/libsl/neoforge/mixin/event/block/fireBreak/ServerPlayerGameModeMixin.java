@@ -49,6 +49,7 @@ public class ServerPlayerGameModeMixin {
             CallbackInfoReturnable<Boolean> cir,
             @Local(name = "state") BlockState state
     ) {
+        if (BlockBreakEvents.PLAYER_BREAK.canSkip()) return;
         if (!BlockBreakEvents.PLAYER_BREAK.invoker().onPlayerBreak(player, level, pos, state)) {
             player.connection.send(new ClientboundBlockUpdatePacket(pos, state));
             cir.setReturnValue(false);

@@ -34,7 +34,7 @@ public class FLoader extends one.pkg.libsl.api.loader.CLoader implements ILoader
     private final INet networking = new FNet();
     private final boolean client = FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT;
     private final CLoader clientLoader = isClient() ? new FCLoader(this) : null;
-    private MinecraftServer server;
+    private volatile MinecraftServer server;
 
     /**
      * Updates the current server instance.
@@ -57,6 +57,10 @@ public class FLoader extends one.pkg.libsl.api.loader.CLoader implements ILoader
 
     @Override
     public Path getModsPath() {
+        String customMods = System.getProperty("fabric.modsFolder");
+        if (customMods != null && !customMods.isBlank()) {
+            return Path.of(customMods).toAbsolutePath().normalize();
+        }
         return FabricLoader.getInstance().getGameDir().resolve("mods");
     }
 

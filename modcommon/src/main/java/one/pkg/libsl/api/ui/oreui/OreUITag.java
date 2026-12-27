@@ -46,7 +46,7 @@ public class OreUITag extends AbstractWidget {
      */
     protected OreUITag(int x, int y, int width, int height, Component message, Style style) {
         super(x, y, width, height, message);
-        this.style = style;
+        this.style = style != null ? style : Style.BLACK;
         this.active = false; // Tags are not interactive
         updateCachedMessage();
     }

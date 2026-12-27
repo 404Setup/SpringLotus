@@ -17,6 +17,7 @@ import one.pkg.libsl.api.event.block.BlockPlaceEvent;
 public class BlockListener {
     @SubscribeEvent
     public void onEntityPlace(BlockEvent.EntityPlaceEvent event) {
+        if (BlockPlaceEvent.EVENT.canSkip()) return;
         if (!BlockPlaceEvent.EVENT.invoker().onBlockPlace(
                 event.getEntity(),
                 event.getPos(),

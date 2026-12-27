@@ -29,7 +29,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 public class OreUIRenderUtils {
 
     /**
-     * Draws a filled rectangle with a 1-pixel inset border.
+     * Draws a filled rectangle with a 2-pixel inset border.
      *
      * @param extractor   the GuiGraphicsExtractor instance
      * @param x           the top-left x coordinate
@@ -37,12 +37,15 @@ public class OreUIRenderUtils {
      * @param width       the width of the rectangle
      * @param height      the height of the rectangle
      * @param fillColor   the ARGB color of the background fill
-     * @param borderColor the ARGB color of the 1-pixel border
+     * @param borderColor the ARGB color of the 2-pixel border
      */
     public static void fillWithBorder(GuiGraphicsExtractor extractor, int x, int y,
                                       int width, int height, int fillColor, int borderColor) {
+        if (width <= 0 || height <= 0) return;
         extractor.fill(x, y, x + width, y + height, borderColor); // border background
-        extractor.fill(x + 2, y + 2, x + width - 2, y + height - 2, fillColor); // inner fill
+        if (width > 4 && height > 4) {
+            extractor.fill(x + 2, y + 2, x + width - 2, y + height - 2, fillColor); // inner fill
+        }
     }
 
     /**
@@ -58,13 +61,27 @@ public class OreUIRenderUtils {
      */
     public static void drawInnerShadow(GuiGraphicsExtractor extractor, int x, int y,
                                        int width, int height, int shadowColor, int depth) {
+        if (depth <= 0 || width <= 0 || height <= 0) return;
+        int top = Math.min(depth, (height + 1) / 2);
+        int bottom = Math.min(depth, height - top);
+        int left = Math.min(depth, (width + 1) / 2);
+        int right = Math.min(depth, width - left);
+
         // Top shadow
-        extractor.fill(x, y, x + width, y + depth, shadowColor);
+        extractor.fill(x, y, x + width, y + top, shadowColor);
         // Bottom shadow
-        extractor.fill(x, y + height - depth, x + width, y + height, shadowColor);
-        // Left shadow
-        extractor.fill(x, y + depth, x + depth, y + height - depth, shadowColor);
-        // Right shadow
-        extractor.fill(x + width - depth, y + depth, x + width, y + height - depth, shadowColor);
+        if (bottom > 0) {
+            extractor.fill(x, y + height - bottom, x + width, y + height, shadowColor);
+        }
+        int innerTop = y + top;
+        int innerBottom = y + height - bottom;
+        if (innerBottom > innerTop) {
+            // Left shadow
+            extractor.fill(x, innerTop, x + left, innerBottom, shadowColor);
+            // Right shadow
+            if (right > 0) {
+                extractor.fill(x + width - right, innerTop, x + width, innerBottom, shadowColor);
+            }
+        }
     }
 }

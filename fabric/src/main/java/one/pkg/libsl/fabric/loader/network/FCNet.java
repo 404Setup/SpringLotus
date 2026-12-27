@@ -28,7 +28,7 @@ public class FCNet implements ICNet {
         if (canSend(payload)) ClientPlayNetworking.send(payload);
         if (payloads != null) {
             for (CustomPacketPayload payloadN : payloads) {
-                if (canSend(payloadN)) ClientPlayNetworking.send(payloadN);
+                if (payloadN != null && canSend(payloadN)) ClientPlayNetworking.send(payloadN);
             }
         }
     }
@@ -42,10 +42,12 @@ public class FCNet implements ICNet {
     ) {
         if (direction == NetSrc.Direction.CONFIGURATION)
             ClientConfigurationNetworking.registerGlobalReceiver(id, (payload, ctx) -> {
-                ctx.client().execute(handler.handle(ctx.client(), payload));
+                Runnable run = handler.handle(ctx.client(), payload);
+                if (run != null) ctx.client().execute(run);
             });
         else ClientPlayNetworking.registerGlobalReceiver(id, (payload, ctx) -> {
-            ctx.client().execute(handler.handle(ctx.client(), payload));
+            Runnable run = handler.handle(ctx.client(), payload);
+            if (run != null) ctx.client().execute(run);
         });
     }
 

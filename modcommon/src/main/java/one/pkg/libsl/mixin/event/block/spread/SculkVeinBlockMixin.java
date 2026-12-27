@@ -71,7 +71,7 @@ public abstract class SculkVeinBlockMixin extends MultifaceSpreadeableBlock impl
                     if (!BlockSpreadEvent.EVENT.canSkip() &&
                             !BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, defaultSculk, sourcePos, supportPos)
                     ) {
-                        return false;
+                        continue;
                     }
                     level.setBlock(supportPos, defaultSculk, 3);
                     Block.pushEntitiesUp(supportState, defaultSculk, level, supportPos);

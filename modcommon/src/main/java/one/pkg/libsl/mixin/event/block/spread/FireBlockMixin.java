@@ -13,45 +13,34 @@ package one.pkg.libsl.mixin.event.block.spread;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.FireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import one.pkg.libsl.api.event.block.BlockSpreadEvent;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(FireBlock.class)
 public abstract class FireBlockMixin {
-    @Shadow
-    protected abstract BlockState getStateWithAge(LevelReader level, BlockPos pos, int age);
-
-    @Inject(
+    @Redirect(
             method = "tick",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/server/level/ServerLevel;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z",
-                    shift = At.Shift.BEFORE,
                     ordinal = 1
-            ),
-            cancellable = true
+            )
     )
-    private void springLotus$tick(
-            BlockState state,
+    private boolean springLotus$tick(
             ServerLevel level,
-            BlockPos pos,
-            RandomSource random,
-            CallbackInfo ci,
-            @Local(name = "testPos") BlockPos.MutableBlockPos testPos,
-            @Local(name = "spreadAge") int spreadAge
+            BlockPos testPos,
+            BlockState newState,
+            int flags,
+            @Local(argsOnly = true) BlockPos pos
     ) {
-        if (!BlockSpreadEvent.EVENT.canSkip()) {
-            BlockState newState = getStateWithAge(level, testPos, spreadAge);
-            if (!BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, newState, pos, testPos))
-                ci.cancel();
+        if (!BlockSpreadEvent.EVENT.canSkip() &&
+                !BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, newState, pos, testPos.immutable())) {
+            return false;
         }
+        return level.setBlock(testPos, newState, flags);
     }
 }

@@ -138,6 +138,8 @@ public interface AsLevel {
             @Nullable Predicate<? super T> predicate
     ) {
         if (this instanceof LevelAccessor levelAccessor && clazz != null) {
+            if (!this.equals(vec3d.getLevel()))
+                throw new IllegalArgumentException("Cannot get nearby entities from different levels");
             AABB aabb = new AABB(
                     vec3d.getX() - xRadius, vec3d.getY() - yRadius,
                     vec3d.getZ() - zRadius, vec3d.getX() + xRadius,

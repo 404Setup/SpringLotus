@@ -75,7 +75,8 @@ public abstract class EntityMixin implements AsEntity,
 
     @Override
     public Vec3d getPos() {
-        return new Vec3d(this.xo, this.yo, this.zo, this.yRot, this.xRot, this.level);
+        Entity self = (Entity) (Object) this;
+        return new Vec3d(self.getX(), self.getY(), self.getZ(), this.yRot, this.xRot, this.level);
     }
 
     @Override
@@ -85,8 +86,9 @@ public abstract class EntityMixin implements AsEntity,
 
     @Override
     public void teleportTo(Vec3d pos) {
-        if (pos.getLevel() instanceof ServerLevel)
-            teleportTo((ServerLevel) pos.getLevel(),
+        Level targetLevel = pos.getLevel();
+        if (targetLevel instanceof ServerLevel serverLevel)
+            teleportTo(serverLevel,
                     pos.getX(),
                     pos.getY(),
                     pos.getZ(),

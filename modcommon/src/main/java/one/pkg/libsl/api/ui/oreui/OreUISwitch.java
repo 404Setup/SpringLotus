@@ -134,13 +134,19 @@ public class OreUISwitch extends AbstractWidget {
         boolean disabled = !active;
         boolean hovered = isHoveredOrFocused() || isHovered();
 
-        extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                .accept(TextAlignment.LEFT, x,
-                        y + (height - 8) / 2,
-                        disabled ? cachedMessageInactive : cachedMessageActive);
-
         int switchWidth = 24;
         int switchX = x + width - switchWidth;
+        int maxLabelWidth = Math.max(0, switchX - x - 4);
+        if (maxLabelWidth > 0) {
+            Component label = disabled ? cachedMessageInactive : cachedMessageActive;
+            var font = Minecraft.getInstance().font;
+            if (font.width(label) > maxLabelWidth) {
+                String trimmed = font.plainSubstrByWidth(label.getString(), maxLabelWidth);
+                label = Component.literal(trimmed).withStyle(label.getStyle());
+            }
+            extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
+                    .accept(TextAlignment.LEFT, x, y + (height - 8) / 2, label);
+        }
 
         int borderColor = disabled ? 0xFF8C8D90 : 0xFF1E1E1F;
 
@@ -200,8 +206,8 @@ public class OreUISwitch extends AbstractWidget {
     public static class Builder {
         private final Component message;
         private final Consumer<Boolean> onToggle;
-        private final int width = 36;
-        private final int height = 24;
+        private int width = 36;
+        private int height = 24;
         private int x = 0;
         private int y = 0;
         private boolean initialState = false;
@@ -228,6 +234,19 @@ public class OreUISwitch extends AbstractWidget {
         public Builder pos(int x, int y) {
             this.x = x;
             this.y = y;
+            return this;
+        }
+
+        /**
+         * Sets the size of the switch.
+         *
+         * @param width  The width.
+         * @param height The height.
+         * @return This builder instance.
+         */
+        public Builder size(int width, int height) {
+            this.width = width;
+            this.height = height;
             return this;
         }
 

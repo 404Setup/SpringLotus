@@ -35,8 +35,10 @@ public class WitherBossMixin {
     )
     private boolean springlotus$redirectCanDestroy(BlockState state, @Local(argsOnly = true) ServerLevel level,
                                                    @Local BlockPos blockPos) {
-        if (canDestroy(state))
-            return BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate((WitherBoss) (Object) this, level, blockPos, state);
+        if (canDestroy(state)) {
+            return BlockBreakEvents.ENTITY_UPDATE.canSkip() ||
+                    BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate((WitherBoss) (Object) this, level, blockPos, state);
+        }
         return false;
     }
 }

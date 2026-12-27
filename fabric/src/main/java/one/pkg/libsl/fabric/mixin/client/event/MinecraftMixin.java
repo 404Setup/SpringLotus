@@ -19,9 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
-    @Inject(method = "close", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;shutdownRenderer()V"
-            , shift = At.Shift.AFTER))
-    public void onClientStopped(CallbackInfo ci) {
+    @Inject(method = "close", at = @At("RETURN"))
+    private void springlotus$onClientStopped(CallbackInfo ci) {
         ClientLifecycleEvents.CLIENT_STOPPED.invoker().onClientStopped((Minecraft) ((Object) this));
     }
 }

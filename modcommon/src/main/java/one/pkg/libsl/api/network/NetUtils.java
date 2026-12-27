@@ -32,6 +32,9 @@ public class NetUtils {
      * @return The packet.
      */
     public static Packet<? super ClientGamePacketListener> makeClientbound(@NotNull CustomPacketPayload... payloads) {
+        if (payloads.length == 0) {
+            throw new IllegalArgumentException("payloads must not be empty");
+        }
         if (payloads.length == 1) {
             return makeClientbound(payloads[0]);
         }
@@ -53,6 +56,9 @@ public class NetUtils {
     public static Packet<? super ClientGamePacketListener> makeClientbound(
             @NotNull Collection<? extends CustomPacketPayload> payloads
     ) {
+        if (payloads.isEmpty()) {
+            throw new IllegalArgumentException("payloads must not be empty");
+        }
         if (payloads.size() == 1) {
             return makeClientbound(payloads.iterator().next());
         }

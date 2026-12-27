@@ -19,6 +19,7 @@ import one.pkg.libsl.api.event.entity.ServerLivingEntityEvents;
 public class ServerLivingEntityListener {
     @SubscribeEvent
     public void onLivingIncomingDamage(LivingIncomingDamageEvent event) {
+        if (ServerLivingEntityEvents.ALLOW_DAMAGE.canSkip()) return;
         if (!ServerLivingEntityEvents.ALLOW_DAMAGE.invoker()
                 .allowDamage(event.getEntity(), event.getSource(), event.getAmount()))
             event.setCanceled(true);
@@ -26,18 +27,21 @@ public class ServerLivingEntityListener {
 
     @SubscribeEvent
     public void onLivingEntityDeath(LivingDeathEvent event) {
+        if (ServerLivingEntityEvents.AFTER_DEATH.canSkip()) return;
         ServerLivingEntityEvents.AFTER_DEATH.invoker().afterDeath(event.getEntity(), event.getSource());
     }
 
     @SubscribeEvent
     public void onLivingDamage(LivingDamageEvent.Post event) {
-        if (event.getEntity().isDeadOrDying()) return;
+        if (ServerLivingEntityEvents.AFTER_DAMAGE.canSkip() || event.getEntity().isDeadOrDying()) return;
+        float blocked = event.getBlockedDamage();
+        float damageTaken = Math.max(0f, event.getOriginalDamage() - blocked);
         ServerLivingEntityEvents.AFTER_DAMAGE.invoker().afterDamage(
                 event.getEntity(),
                 event.getSource(),
                 event.getOriginalDamage(),
-                event.getHealthDamage(),
-                event.getBlockedDamage() != 0f
+                damageTaken,
+                blocked != 0f
         );
     }
 }

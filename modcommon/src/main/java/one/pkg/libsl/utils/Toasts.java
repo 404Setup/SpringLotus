@@ -24,16 +24,16 @@ import java.util.List;
 
 @SuppressWarnings("unused")
 public final class Toasts {
-    static MethodHandle call;
+    private static final MethodHandle CALL;
 
     static {
         try {
             Constructor<SystemToast> constructor = SystemToast.class.getDeclaredConstructor(SystemToast.SystemToastId.class, Component.class, List.class, int.class);
             constructor.setAccessible(true);
 
-            call = MethodHandles.lookup().unreflectConstructor(constructor);
+            CALL = MethodHandles.lookup().unreflectConstructor(constructor);
         } catch (NoSuchMethodException | IllegalAccessException e) {
-            e.printStackTrace();
+            throw new ExceptionInInitializerError(e);
         }
     }
 
@@ -52,14 +52,12 @@ public final class Toasts {
     public static SystemToast multiline(Component title, Component description, SystemToast.SystemToastId id) {
         Font font = Minecraft.getInstance().font;
         List<FormattedCharSequence> list = font.split(description, 230);
-        int max = 230;
+        int max = Math.max(230, font.width(title));
         for (FormattedCharSequence seq : list) {
             max = Math.max(max, font.width(seq));
         }
-        int i = max;
-        //Math.max(160, 30 + Math.max(Minecraft.getInstance().font.width(title), message == null ? 0 : Minecraft.getInstance().font.width(message)))
         try {
-            return (SystemToast) call.invoke(id, title, list, i + 30);
+            return (SystemToast) CALL.invoke(id, title, list, max + 30);
         } catch (Throwable e) {
             throw new RuntimeException(e);
         }
@@ -72,7 +70,7 @@ public final class Toasts {
      * @param description The description of the toast.
      * @param id          The id of the toast.
      */
-    private static void sendToast(Component title, Component description, SystemToast.SystemToastId id) {
+    public static void sendToast(Component title, Component description, SystemToast.SystemToastId id) {
         Minecraft.getInstance().execute(() -> {
             ToastManager manager = Minecraft.getInstance().gui.toastManager();
             manager.addToast(multiline(title, description, id));

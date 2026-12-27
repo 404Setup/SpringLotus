@@ -10,13 +10,16 @@
   "icon": "assets/${mod_id}/logo.png",
   "contact": {
     "homepage": "${homepage_url}",
-    "sources": "${issues_url}"
+    "issues": "${issues_url}"
   },
   "license": "${license}",
   "environment": "*",
   "entrypoints": {
     "main": [
       "one.pkg.libsl.fabric.SpringLotusMod"
+    ],
+    "client": [
+      "one.pkg.libsl.fabric.ClientSpringLotusMod"
     ],
     "preLaunch": [
       "one.pkg.libsl.fabric.PreSpringLotusMod"
@@ -30,7 +33,7 @@
   "depends": {
     "fabricloader": ">=${fabric_loader_version}",
     "fabric-api": "*",
-    "minecraft": ">=${minecraft_version}",
+    "minecraft": ">=${minecraft_version} <26.3",
     "java": ">=${java_version}"
   }
 }

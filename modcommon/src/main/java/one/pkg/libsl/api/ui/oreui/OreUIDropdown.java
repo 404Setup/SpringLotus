@@ -126,13 +126,20 @@ public class OreUIDropdown extends AbstractWidget {
      * @param expanded {@code true} to expand, {@code false} to collapse.
      */
     public void setExpanded(boolean expanded) {
+        if (expanded && options.isEmpty()) {
+            this.expanded = false;
+            return;
+        }
+        if (expanded && !this.expanded) {
+            calculateExpansionBounds();
+        }
         this.expanded = expanded;
     }
 
     @Override
     public boolean isMouseOver(double mouseX, double mouseY) {
         if (super.isMouseOver(mouseX, mouseY)) return true;
-        if (expanded) {
+        if (expanded && collapsedHeight > 0 && !options.isEmpty()) {
             int listY = expandUpwards ? getY() - maxVisibleOptions * collapsedHeight : getY() + collapsedHeight;
             int listHeight = maxVisibleOptions * collapsedHeight;
             return mouseX >= getX() && mouseX < getX() + getWidth() &&
@@ -143,7 +150,7 @@ public class OreUIDropdown extends AbstractWidget {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (expanded && maxVisibleOptions < options.size()) {
+        if (this.active && this.visible && expanded && maxVisibleOptions < options.size() && isMouseOver(mouseX, mouseY)) {
             if (scrollY > 0) {
                 scrollOffset = Math.max(0, scrollOffset - 1);
             } else if (scrollY < 0) {
@@ -164,23 +171,30 @@ public class OreUIDropdown extends AbstractWidget {
     }
 
     /**
-     * Sets the selected index.
+     * Sets the selected index and notifies the selection callback.
      *
      * @param index The index to select.
      */
     public void setSelectedIndex(int index) {
+        setSelectedIndex(index, true);
+    }
+
+    /**
+     * Sets the selected index.
+     *
+     * @param index  The index to select.
+     * @param notify Whether to invoke the {@code onSelect} callback.
+     */
+    public void setSelectedIndex(int index, boolean notify) {
         if (index >= -1 && index < options.size()) {
             this.selectedIndex = index;
-            if (this.onSelect != null && index != -1) {
+            if (notify && this.onSelect != null && index != -1) {
                 this.onSelect.accept(index);
             }
         }
     }
 
-    private void calculateExpansionDirection() {
-        int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
-        int spaceBelow = screenHeight - (getY() + collapsedHeight) - 50;
-        int spaceAbove = getY() - 40;
+    private void calculateExpansionDirection(int spaceBelow, int spaceAbove) {
         int requiredHeight = options.size() * collapsedHeight;
 
         if (spaceBelow >= requiredHeight) {
@@ -192,11 +206,23 @@ public class OreUIDropdown extends AbstractWidget {
         }
     }
 
-    private void calculateExpansionBounds() {
-        calculateExpansionDirection();
+    private void calculateExpansionDirection() {
         int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
         int spaceBelow = screenHeight - (getY() + collapsedHeight) - 50;
         int spaceAbove = getY() - 40;
+        calculateExpansionDirection(spaceBelow, spaceAbove);
+    }
+
+    private void calculateExpansionBounds() {
+        if (collapsedHeight <= 0 || options.isEmpty()) {
+            maxVisibleOptions = 0;
+            scrollOffset = 0;
+            return;
+        }
+        int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int spaceBelow = screenHeight - (getY() + collapsedHeight) - 50;
+        int spaceAbove = getY() - 40;
+        calculateExpansionDirection(spaceBelow, spaceAbove);
 
         if (expandUpwards) {
             maxVisibleOptions = Math.min(options.size(), Math.max(1, spaceAbove / collapsedHeight));
@@ -208,7 +234,7 @@ public class OreUIDropdown extends AbstractWidget {
 
     @Override
     public void onClick(@NonNull MouseButtonEvent event, boolean isDouble) {
-        if (!this.active) return;
+        if (!this.active || collapsedHeight <= 0 || options.isEmpty()) return;
 
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
@@ -217,18 +243,22 @@ public class OreUIDropdown extends AbstractWidget {
 
         if (!expanded) {
             calculateExpansionBounds();
-            setExpanded(true);
+            this.expanded = true;
         } else {
             int listY = expandUpwards ? getY() - maxVisibleOptions * collapsedHeight : getY() + collapsedHeight;
             int listHeight = maxVisibleOptions * collapsedHeight;
-            if (mouseX >= getX() && mouseX <= getX() + getWidth() &&
+            int contentRight = getX() + getWidth() - (maxVisibleOptions < options.size() ? 6 : 0);
+            if (mouseX >= getX() && mouseX < contentRight &&
                     mouseY >= listY && mouseY < listY + listHeight) {
                 int clickedIndex = scrollOffset + (mouseY - listY) / collapsedHeight;
                 if (clickedIndex >= 0 && clickedIndex < options.size()) {
                     setSelectedIndex(clickedIndex);
                 }
+                this.expanded = false;
+            } else if (mouseX >= getX() && mouseX < getX() + getWidth() &&
+                    mouseY >= getY() && mouseY < getY() + collapsedHeight) {
+                this.expanded = false;
             }
-            setExpanded(false);
         }
     }
 
@@ -250,13 +280,12 @@ public class OreUIDropdown extends AbstractWidget {
 
         int bgColor = hoveredCollapsed && !disabled ? 0xFFB1B2B5 : 0xFFD0D1D4;
         int borderColor = disabled ? 0xFF8C8D90 : 0xFF1E1E1F;
-        int textColor = disabled ? 0xFF48494A : 0xFFFFFFFF;
 
         extractor.fill(x, y, x + width, y + collapsedHeight, borderColor);
         extractor.fill(x + 2, y + 2, x + width - 2, y + collapsedHeight - 2, bgColor);
 
         Component displayText;
-        if (selectedIndex >= 0) {
+        if (selectedIndex >= 0 && selectedIndex < options.size()) {
             displayText = disabled ? cachedOptionsInactive.get(selectedIndex) : cachedOptionsActive.get(selectedIndex);
         } else {
             displayText = disabled ? cachedMessageInactive : cachedMessageActive;
@@ -292,13 +321,14 @@ public class OreUIDropdown extends AbstractWidget {
      */
     public void extractExpandedList(@NonNull GuiGraphicsExtractor extractor,
                                     int mouseX, int mouseY, float partialTick) {
-        if (!expanded) return;
+        if (!expanded || maxVisibleOptions <= 0 || options.isEmpty()) return;
 
         int x = getX();
         int width = getWidth();
         boolean disabled = !active;
+        boolean hasScrollbar = maxVisibleOptions < options.size();
+        int contentRight = x + width - (hasScrollbar ? 6 : 1);
         int borderColor = disabled ? 0xFF8C8D90 : 0xFF1E1E1F;
-        int textColor = disabled ? 0xFF48494A : 0xFFFFFFFF;
 
         int listY = expandUpwards ? getY() - maxVisibleOptions * collapsedHeight : getY() + collapsedHeight;
         int listHeight = maxVisibleOptions * collapsedHeight;
@@ -307,32 +337,33 @@ public class OreUIDropdown extends AbstractWidget {
         extractor.fill(x, listY, x + width, listY + listHeight, borderColor);
         extractor.fill(x + 1, listY + 1, x + width - 1, listY + listHeight - 1, 0xFFD0D1D4);
 
+        var textCollector = extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE);
         for (int i = 0; i < maxVisibleOptions; i++) {
             int optionIndex = scrollOffset + i;
             if (optionIndex >= options.size()) break;
 
             int optionY = listY + i * collapsedHeight;
-            boolean optionHovered = mouseX >= x && mouseX < x + width &&
+            int fillTop = i == 0 ? optionY + 1 : optionY;
+            int fillBottom = i == maxVisibleOptions - 1 ? optionY + collapsedHeight - 1 : optionY + collapsedHeight;
+            boolean optionHovered = mouseX >= x && mouseX < contentRight &&
                     mouseY >= optionY && mouseY < optionY + collapsedHeight;
 
-            int itemBgColor = 0xFFD0D1D4;
-            if (optionHovered) {
-                itemBgColor = 0xFFB1B2B5;
-            }
+            int itemBgColor = optionHovered ? 0xFFB1B2B5 : 0xFFD0D1D4;
 
-            extractor.fill(x + 1, optionY, x + width - 1, optionY + collapsedHeight, itemBgColor);
+            if (fillBottom > fillTop) {
+                extractor.fill(x + 1, fillTop, x + width - 1, fillBottom, itemBgColor);
+            }
 
             if (i > 0) {
                 extractor.fill(x + 1, optionY, x + width - 1, optionY + 1, 0xFFB1B2B5);
             }
 
-            extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                    .accept(TextAlignment.CENTER, x + width / 2,
-                            optionY + (collapsedHeight - 8) / 2,
-                            disabled ? cachedOptionsInactive.get(optionIndex) : cachedOptionsActive.get(optionIndex));
+            textCollector.accept(TextAlignment.CENTER, x + width / 2,
+                    optionY + (collapsedHeight - 8) / 2,
+                    disabled ? cachedOptionsInactive.get(optionIndex) : cachedOptionsActive.get(optionIndex));
         }
 
-        if (maxVisibleOptions < options.size()) {
+        if (hasScrollbar) {
             int scrollbarWidth = 4;
             int scrollbarX = x + width - 6;
 
@@ -344,16 +375,18 @@ public class OreUIDropdown extends AbstractWidget {
             extractor.fill(scrollbarX + 1, listY, scrollbarX + scrollbarWidth - 1, listY + listHeight, trackInnerColor);
 
             // Draw thumb
-            int thumbHeight = Math.max(8, (int) ((float) listHeight * maxVisibleOptions / options.size()));
-            int thumbY = listY + (int) ((float)
-                    (listHeight - thumbHeight) * scrollOffset / (options.size() - maxVisibleOptions));
+            int thumbHeight = Math.min(listHeight, Math.max(8, (int) ((float) listHeight * maxVisibleOptions / options.size())));
+            int travel = Math.max(0, listHeight - thumbHeight);
+            int thumbY = listY + (int) ((float) travel * scrollOffset / (options.size() - maxVisibleOptions));
 
             boolean hovered = mouseX >= scrollbarX && mouseX <= scrollbarX + scrollbarWidth &&
                     mouseY >= listY && mouseY <= listY + listHeight;
             int thumbColor = hovered ? 0xFFFFFFFF : 0xFFD0D1D4;
 
-            extractor.fill(scrollbarX + 1, thumbY + 1, scrollbarX + scrollbarWidth - 1,
-                    thumbY + thumbHeight - 1, thumbColor);
+            if (thumbHeight > 2) {
+                extractor.fill(scrollbarX + 1, thumbY + 1, scrollbarX + scrollbarWidth - 1,
+                        thumbY + thumbHeight - 1, thumbColor);
+            }
         }
     }
 

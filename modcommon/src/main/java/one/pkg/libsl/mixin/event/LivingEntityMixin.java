@@ -34,8 +34,8 @@ public class LivingEntityMixin {
     private void libsl$drop(ItemStack itemStack, boolean randomly,
                             boolean thrownFromHand, CallbackInfoReturnable<ItemEntity> cir) {
         Entity entity = (Entity) (Object) this;
-        if ((entity instanceof ServerPlayer player) &&
+        if (entity instanceof ServerPlayer player && !ServerPlayerEvents.DROP_ITEM.canSkip() &&
                 !ServerPlayerEvents.DROP_ITEM.invoker().onDropItem(player, itemStack))
-            cir.cancel();
+            cir.setReturnValue(null);
     }
 }

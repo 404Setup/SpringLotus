@@ -11,11 +11,13 @@
 package one.pkg.libsl.mixin.event;
 
 import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.Relative;
 import one.pkg.libsl.api.Vec3d;
@@ -39,19 +41,43 @@ public class ServerGamePacketListenerImplMixin implements AsServerGamePacketList
     public ServerPlayer player;
 
     @Unique
-    private double springLotus$lastPosX = Double.MAX_VALUE;
+    private boolean springLotus$posInitialized;
 
     @Unique
-    private double springLotus$lastPosY = Double.MAX_VALUE;
+    private double springLotus$lastPosX;
 
     @Unique
-    private double springLotus$lastPosZ = Double.MAX_VALUE;
+    private double springLotus$lastPosY;
 
     @Unique
-    private float springLotus$lastYaw = Float.MAX_VALUE;
+    private double springLotus$lastPosZ;
 
     @Unique
-    private float springLotus$lastPitch = Float.MAX_VALUE;
+    private float springLotus$lastYaw;
+
+    @Unique
+    private float springLotus$lastPitch;
+
+    @Unique
+    private boolean springLotus$vehiclePosInitialized;
+
+    @Unique
+    private double springLotus$lastVehiclePosX;
+
+    @Unique
+    private double springLotus$lastVehiclePosY;
+
+    @Unique
+    private double springLotus$lastVehiclePosZ;
+
+    @Unique
+    private float springLotus$lastVehicleYaw;
+
+    @Unique
+    private float springLotus$lastVehiclePitch;
+
+    @Unique
+    private boolean springLotus$isRollingBack;
 
     @Shadow
     public void teleport(double x, double y, double z, float yRot, float xRot) {
@@ -71,6 +97,15 @@ public class ServerGamePacketListenerImplMixin implements AsServerGamePacketList
             CallbackInfo ci,
             @Local(argsOnly = true) ServerboundMovePlayerPacket packet
     ) {
+        if (!this.springLotus$posInitialized) {
+            this.springLotus$lastPosX = this.player.getX();
+            this.springLotus$lastPosY = this.player.getY();
+            this.springLotus$lastPosZ = this.player.getZ();
+            this.springLotus$lastYaw = this.player.getYRot();
+            this.springLotus$lastPitch = this.player.getXRot();
+            this.springLotus$posInitialized = true;
+        }
+
         double toX = player.getX();
         double toY = player.getY();
         double toZ = player.getZ();
@@ -92,7 +127,7 @@ public class ServerGamePacketListenerImplMixin implements AsServerGamePacketList
 
         double delta = Mth.square(this.springLotus$lastPosX - toX) +
                 Mth.square(this.springLotus$lastPosY - toY) + Mth.square(this.springLotus$lastPosZ - toZ);
-        float deltaAngle = Mth.abs(this.springLotus$lastYaw - toYaw) +
+        float deltaAngle = Mth.abs(Mth.wrapDegrees(this.springLotus$lastYaw - toYaw)) +
                 Mth.abs(this.springLotus$lastPitch - toPitch);
 
         if ((delta > 1f / 256 || deltaAngle > 10f) && !this.player.isImmobile()) {
@@ -102,20 +137,26 @@ public class ServerGamePacketListenerImplMixin implements AsServerGamePacketList
             float fromYaw = this.springLotus$lastYaw;
             float fromPitch = this.springLotus$lastPitch;
 
+            if (!ServerPlayerEvents.MOVE.canSkip()) {
+                Vec3d from = new Vec3d(fromX, fromY, fromZ, fromYaw, fromPitch, player.level());
+                Vec3d to = new Vec3d(toX, toY, toZ, toYaw, toPitch, player.level());
+                if (!ServerPlayerEvents.MOVE.invoker().onMove(player, from, to)) {
+                    this.springLotus$isRollingBack = true;
+                    try {
+                        this.teleport(fromX, fromY, fromZ, fromYaw, fromPitch);
+                    } finally {
+                        this.springLotus$isRollingBack = false;
+                    }
+                    ci.cancel();
+                    return;
+                }
+            }
+
             this.springLotus$lastPosX = toX;
             this.springLotus$lastPosY = toY;
             this.springLotus$lastPosZ = toZ;
             this.springLotus$lastYaw = toYaw;
             this.springLotus$lastPitch = toPitch;
-
-            if (!ServerPlayerEvents.MOVE.canSkip()) {
-                Vec3d from = new Vec3d(fromX, fromY, fromZ, fromYaw, fromPitch, player.level());
-                Vec3d to = new Vec3d(toX, toY, toZ, toYaw, toPitch, player.level());
-                if (!ServerPlayerEvents.MOVE.invoker().onMove(player, from, to)) {
-                    this.teleport(fromX, fromY, fromZ, fromYaw, fromPitch);
-                    ci.cancel();
-                }
-            }
         }
     }
 
@@ -131,39 +172,51 @@ public class ServerGamePacketListenerImplMixin implements AsServerGamePacketList
             CallbackInfo ci,
             @Local(argsOnly = true) ServerboundMoveVehiclePacket packet
     ) {
+        Entity vehicle = this.player.getRootVehicle();
+        if (!this.springLotus$vehiclePosInitialized) {
+            this.springLotus$lastVehiclePosX = vehicle.getX();
+            this.springLotus$lastVehiclePosY = vehicle.getY();
+            this.springLotus$lastVehiclePosZ = vehicle.getZ();
+            this.springLotus$lastVehicleYaw = vehicle.getYRot();
+            this.springLotus$lastVehiclePitch = vehicle.getXRot();
+            this.springLotus$vehiclePosInitialized = true;
+        }
+
         double toX = packet.position().x();
         double toY = packet.position().y();
         double toZ = packet.position().z();
         float toYaw = packet.yRot();
         float toPitch = packet.xRot();
 
-        double delta = Mth.square(this.springLotus$lastPosX - toX) +
-                Mth.square(this.springLotus$lastPosY - toY) + Mth.square(this.springLotus$lastPosZ - toZ);
-        float deltaAngle = Mth.abs(this.springLotus$lastYaw - toYaw) +
-                Mth.abs(this.springLotus$lastPitch - toPitch);
+        double delta = Mth.square(this.springLotus$lastVehiclePosX - toX) +
+                Mth.square(this.springLotus$lastVehiclePosY - toY) + Mth.square(this.springLotus$lastVehiclePosZ - toZ);
+        float deltaAngle = Mth.abs(Mth.wrapDegrees(this.springLotus$lastVehicleYaw - toYaw)) +
+                Mth.abs(this.springLotus$lastVehiclePitch - toPitch);
 
         if ((delta > 1f / 256 || deltaAngle > 10f) && !this.player.isImmobile()) {
-            double fromX = this.springLotus$lastPosX;
-            double fromY = this.springLotus$lastPosY;
-            double fromZ = this.springLotus$lastPosZ;
-            float fromYaw = this.springLotus$lastYaw;
-            float fromPitch = this.springLotus$lastPitch;
-
-            this.springLotus$lastPosX = toX;
-            this.springLotus$lastPosY = toY;
-            this.springLotus$lastPosZ = toZ;
-            this.springLotus$lastYaw = toYaw;
-            this.springLotus$lastPitch = toPitch;
+            double fromX = this.springLotus$lastVehiclePosX;
+            double fromY = this.springLotus$lastVehiclePosY;
+            double fromZ = this.springLotus$lastVehiclePosZ;
+            float fromYaw = this.springLotus$lastVehicleYaw;
+            float fromPitch = this.springLotus$lastVehiclePitch;
 
             if (!ServerPlayerEvents.MOVE.canSkip()) {
                 Vec3d from = new Vec3d(fromX, fromY, fromZ, fromYaw, fromPitch, this.player.level());
                 Vec3d to = new Vec3d(toX, toY, toZ, toYaw, toPitch, this.player.level());
 
                 if (!ServerPlayerEvents.MOVE.invoker().onMove(player, from, to)) {
-                    this.teleport(fromX, fromY, fromZ, fromYaw, fromPitch);
+                    vehicle.absSnapTo(fromX, fromY, fromZ, fromYaw, fromPitch);
+                    this.player.connection.send(ClientboundMoveVehiclePacket.fromEntity(vehicle));
                     ci.cancel();
+                    return;
                 }
             }
+
+            this.springLotus$lastVehiclePosX = toX;
+            this.springLotus$lastVehiclePosY = toY;
+            this.springLotus$lastVehiclePosZ = toZ;
+            this.springLotus$lastVehicleYaw = toYaw;
+            this.springLotus$lastVehiclePitch = toPitch;
         }
     }
 
@@ -178,7 +231,7 @@ public class ServerGamePacketListenerImplMixin implements AsServerGamePacketList
             cancellable = true
     )
     private void libsl$teleport(PositionMoveRotation destination, Set<Relative> relatives, CallbackInfo ci) {
-        if (ServerPlayerEvents.TELEPORT.canSkip()) return;
+        if (this.springLotus$isRollingBack || ServerPlayerEvents.TELEPORT.canSkip()) return;
 
         ServerPlayer player = this.player;
         AsEntity asPlayerEntity = (AsEntity) player;

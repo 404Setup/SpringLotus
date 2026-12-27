@@ -65,10 +65,54 @@ public class OreUIScrollList extends AbstractSelectionList<OreUIScrollList.OreUI
         return new OreUIBuilder();
     }
 
+    public interface DropdownHost {
+        OreUIDropdown getDropdown();
+    }
+
+    private OreUIDropdown resolveDropdown(OreUIScrollListEntry entry) {
+        AbstractWidget child = entry.getChildWidget();
+        if (child instanceof OreUIDropdown dropdown) {
+            return dropdown;
+        }
+        if (child instanceof DropdownHost host) {
+            return host.getDropdown();
+        }
+        return null;
+    }
+
+    private boolean isDropdownVisibleInViewport(OreUIDropdown dropdown) {
+        int top = dropdown.getY();
+        int bottom = top + dropdown.getHeight();
+        return bottom > this.getY() && top < this.getBottom();
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean isDouble) {
+        if (!this.visible || !this.active) {
+            return false;
+        }
         double mouseX = event.x();
         double mouseY = event.y();
+
+        for (OreUIScrollListEntry entry : this.children()) {
+            OreUIDropdown dropdown = resolveDropdown(entry);
+            if (dropdown != null && dropdown.isExpanded() && isDropdownVisibleInViewport(dropdown)
+                    && dropdown.isMouseOver(mouseX, mouseY)) {
+                boolean handled = entry.mouseClicked(event, isDouble);
+                if (handled) {
+                    this.setSelected(entry);
+                    this.setFocused(entry);
+                    return true;
+                }
+            }
+        }
+
+        for (OreUIScrollListEntry entry : this.children()) {
+            OreUIDropdown dropdown = resolveDropdown(entry);
+            if (dropdown != null && dropdown.isExpanded()) {
+                dropdown.setExpanded(false);
+            }
+        }
 
         if (this.scrollable() && mouseX >= this.scrollBarX() && mouseX <= this.scrollBarX() + 4 &&
                 mouseY >= this.getY() && mouseY <= this.getY() + this.getHeight()) {
@@ -91,11 +135,11 @@ public class OreUIScrollList extends AbstractSelectionList<OreUIScrollList.OreUI
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         for (OreUIScrollListEntry entry : this.children()) {
-            if (entry.getChildWidget() instanceof OreUIDropdown dropdown) {
-                if (dropdown.isExpanded() && dropdown.isMouseOver(mouseX, mouseY)) {
-                    if (dropdown.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
-                        return true;
-                    }
+            OreUIDropdown dropdown = resolveDropdown(entry);
+            if (dropdown != null && dropdown.isExpanded() && isDropdownVisibleInViewport(dropdown)
+                    && dropdown.isMouseOver(mouseX, mouseY)) {
+                if (dropdown.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
+                    return true;
                 }
             }
         }
@@ -134,12 +178,19 @@ public class OreUIScrollList extends AbstractSelectionList<OreUIScrollList.OreUI
                                          int mouseX, int mouseY, float partialTick) {
         super.extractWidgetRenderState(extractor, mouseX, mouseY, partialTick);
 
-        extractor.nextStratum();
+        boolean pushedStratum = false;
         for (OreUIScrollListEntry entry : this.children()) {
-            if (entry.getChildWidget() instanceof OreUIDropdown dropdown) {
-                if (dropdown.isExpanded()) {
-                    dropdown.extractExpandedList(extractor, mouseX, mouseY, partialTick);
+            OreUIDropdown dropdown = resolveDropdown(entry);
+            if (dropdown != null && dropdown.isExpanded()) {
+                if (!isDropdownVisibleInViewport(dropdown)) {
+                    dropdown.setExpanded(false);
+                    continue;
                 }
+                if (!pushedStratum) {
+                    extractor.nextStratum();
+                    pushedStratum = true;
+                }
+                dropdown.extractExpandedList(extractor, mouseX, mouseY, partialTick);
             }
         }
     }
@@ -186,8 +237,10 @@ public class OreUIScrollList extends AbstractSelectionList<OreUIScrollList.OreUI
 
         int thumbColor = hovered ? 0xFFFFFFFF : 0xFFD0D1D4;
 
-        extractor.fill(scrollbarX + 1, scrollerY + 1, scrollbarX + scrollbarWidth - 1,
-                scrollerY + scrollerHeight - 1, thumbColor);
+        if (scrollerHeight > 2) {
+            extractor.fill(scrollbarX + 1, scrollerY + 1, scrollbarX + scrollbarWidth - 1,
+                    scrollerY + scrollerHeight - 1, thumbColor);
+        }
     }
 
     @Override
@@ -231,9 +284,9 @@ public class OreUIScrollList extends AbstractSelectionList<OreUIScrollList.OreUI
             int x = this.getContentX();
             int y = this.getContentY();
 
-            this.childWidget.setX(x);
-            this.childWidget.setY(y);
-            this.childWidget.setWidth(width);
+            if (this.childWidget.getX() != x) this.childWidget.setX(x);
+            if (this.childWidget.getY() != y) this.childWidget.setY(y);
+            if (this.childWidget.getWidth() != width) this.childWidget.setWidth(width);
 
             this.childWidget.extractRenderState(extractor, mouseX, mouseY, partialTick);
         }

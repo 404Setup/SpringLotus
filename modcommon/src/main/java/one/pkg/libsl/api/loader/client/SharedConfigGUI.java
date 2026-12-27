@@ -14,6 +14,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import one.pkg.libsl.api.ui.seeui.SeeUIBuilder;
 
+import java.util.Objects;
+
 /**
  * A GUI screen for sharing configurations.
  */
@@ -28,7 +30,7 @@ public class SharedConfigGUI extends Screen {
      */
     public SharedConfigGUI(SeeUIBuilder builder) {
         super(Component.empty());
-        this.builder = builder;
+        this.builder = Objects.requireNonNull(builder, "builder must not be null");
     }
 
     /**
@@ -66,6 +68,6 @@ public class SharedConfigGUI extends Screen {
 
     @Override
     protected void init() {
-        minecraft.gui.setScreen(builder.build());
+        minecraft.execute(() -> minecraft.gui.setScreen(builder.build()));
     }
 }

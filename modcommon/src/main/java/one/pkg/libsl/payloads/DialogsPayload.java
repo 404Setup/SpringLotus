@@ -25,7 +25,10 @@ import one.pkg.libsl.api.ui.oreui.OreUIDialog;
 import one.pkg.libsl.internal.InternalShared;
 import org.jspecify.annotations.NonNull;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 @SuppressWarnings("unused")
 public class DialogsPayload implements CustomPacketPayload {
@@ -37,28 +40,42 @@ public class DialogsPayload implements CustomPacketPayload {
      * The codec for the dialogs payload.
      */
     public static final StreamCodec<FriendlyByteBuf, DialogsPayload> CODEC =
-            StreamCodec.composite(ByteBufCodecs.STRING_UTF8,
-                    DialogsPayload::dialogs,
-                    DialogsPayload::new);
+            DialogPayload.CODEC.apply(ByteBufCodecs.list())
+                    .map(DialogsPayload::new, DialogsPayload::dialogPayloadList);
 
     private static final Gson GSON = new Gson();
 
-    private final String dialogs;
-    private final DialogPayload[] dialogPayloads;
+    private String dialogs;
+    private final List<DialogPayload> dialogPayloadList;
 
     public DialogsPayload(String dialogs) {
+        DialogPayload[] parsed = GSON.fromJson(Objects.requireNonNull(dialogs, "dialogs must not be null"), DialogPayload[].class);
+        if (parsed == null) {
+            throw new IllegalArgumentException("dialogs JSON must decode to a non-null array");
+        }
+        this.dialogPayloadList = copyValidated(Arrays.asList(parsed));
         this.dialogs = dialogs;
-        this.dialogPayloads = GSON.fromJson(dialogs, DialogPayload[].class);
     }
 
     public DialogsPayload(DialogPayload... payloads) {
-        this.dialogs = GSON.toJson(payloads);
-        this.dialogPayloads = payloads;
+        Objects.requireNonNull(payloads, "payloads must not be null");
+        this.dialogPayloadList = copyValidated(Arrays.asList(payloads));
     }
 
     public DialogsPayload(List<DialogPayload> payloads) {
-        this.dialogs = GSON.toJson(payloads);
-        this.dialogPayloads = payloads.toArray(new DialogPayload[0]);
+        Objects.requireNonNull(payloads, "payloads must not be null");
+        this.dialogPayloadList = copyValidated(payloads);
+    }
+
+    private static List<DialogPayload> copyValidated(List<DialogPayload> payloads) {
+        List<DialogPayload> copy = new ArrayList<>(payloads.size());
+        for (DialogPayload payload : payloads) {
+            Objects.requireNonNull(payload, "dialog payload element must not be null");
+            Objects.requireNonNull(payload.title(), "dialog payload title must not be null");
+            Objects.requireNonNull(payload.desc(), "dialog payload desc must not be null");
+            copy.add(payload);
+        }
+        return List.copyOf(copy);
     }
 
     public void send(ServerPlayer player) {
@@ -68,11 +85,20 @@ public class DialogsPayload implements CustomPacketPayload {
     }
 
     public String dialogs() {
-        return dialogs;
+        String cached = this.dialogs;
+        if (cached == null) {
+            cached = GSON.toJson(this.dialogPayloadList);
+            this.dialogs = cached;
+        }
+        return cached;
     }
 
     public DialogPayload[] dialogPayloads() {
-        return dialogPayloads;
+        return dialogPayloadList.toArray(new DialogPayload[0]);
+    }
+
+    public List<DialogPayload> dialogPayloadList() {
+        return dialogPayloadList;
     }
 
     @Override
@@ -94,32 +120,40 @@ public class DialogsPayload implements CustomPacketPayload {
          * @param payload The dialog payload.
          */
         public static void handle(DialogsPayload payload) {
-            if (payload.dialogPayloads != null && payload.dialogPayloads.length > 0) {
+            if (!payload.dialogPayloadList.isEmpty()) {
                 showDialog(payload, 0, null);
             }
         }
 
         private static void showDialog(DialogsPayload payload, int index, Screen cachedScreen) {
             JavaLoader.INSTANCE.client()
-                    .setScreen((currentScreen) -> {
-                        Screen actualLastScreen = cachedScreen != null ? cachedScreen : currentScreen;
-                        return new OreUIDialog(Component.literal(payload.dialogPayloads[index].title()), actualLastScreen)
-                                .content(Component.literal(payload.dialogPayloads[index].desc()))
-                                .confirmText(Component.literal(index == payload.dialogPayloads.length - 1 ?
-                                        "Close" : "Next"))
-                                .cancelText(Component.literal(index == 0 ? "Close" : "Previous"))
-                                .onConfirm(() -> {
-                                    if (index < payload.dialogPayloads.length - 1) {
-                                        Minecraft.getInstance().gui.setScreen(actualLastScreen);
-                                        showDialog(payload, index + 1, actualLastScreen);
-                                    }
-                                })
-                                .onCancel(() -> {
-                                    if (index > 0) {
-                                        Minecraft.getInstance().gui.setScreen(actualLastScreen);
-                                        showDialog(payload, index - 1, actualLastScreen);
-                                    }
-                                });
+                    .setScreen((currentScreen) -> buildDialog(payload, index,
+                            cachedScreen != null ? cachedScreen : currentScreen));
+        }
+
+        private static OreUIDialog buildDialog(DialogsPayload payload, int index, Screen actualLastScreen) {
+            List<DialogPayload> list = payload.dialogPayloadList;
+            DialogPayload current = list.get(index);
+            boolean isFirst = index == 0;
+            boolean isLast = index == list.size() - 1;
+            boolean showCancel = !isFirst || (list.size() > 1 && current.showCanceled());
+
+            return new OreUIDialog(Component.literal(current.title()), actualLastScreen)
+                    .content(Component.literal(current.desc()))
+                    .showCancel(showCancel)
+                    .confirmText(Component.literal(isLast ? "Close" : "Next"))
+                    .cancelText(Component.literal(isFirst ? "Close" : "Previous"))
+                    .onConfirm(() -> {
+                        if (!isLast) {
+                            Minecraft.getInstance().execute(() ->
+                                    Minecraft.getInstance().gui.setScreen(buildDialog(payload, index + 1, actualLastScreen)));
+                        }
+                    })
+                    .onCancel(() -> {
+                        if (!isFirst) {
+                            Minecraft.getInstance().execute(() ->
+                                    Minecraft.getInstance().gui.setScreen(buildDialog(payload, index - 1, actualLastScreen)));
+                        }
                     });
         }
     }

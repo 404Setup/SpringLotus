@@ -14,7 +14,6 @@ import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SpeleothemBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
@@ -47,12 +46,21 @@ public class SpeleothemBlockMixin {
     private static void springLotus$grow(SpeleothemBlock instance, LevelAccessor level, BlockPos pos,
             Direction direction, SpeleothemThickness thickness, @Local(argsOnly = true) BlockPos growFromPos
     ) {
-        BlockState state = Blocks.POINTED_DRIPSTONE.
-                defaultBlockState().setValue(TIP_DIRECTION, direction)
+        if (BlockSpreadEvent.EVENT.canSkip()) {
+            BlockState state = instance.defaultBlockState()
+                    .setValue(TIP_DIRECTION, direction)
+                    .setValue(THICKNESS, thickness)
+                    .setValue(WATERLOGGED, level.getFluidState(pos).is(Fluids.WATER));
+            level.setBlock(pos, state, 3);
+            return;
+        }
+        BlockState state = instance.defaultBlockState()
+                .setValue(TIP_DIRECTION, direction)
                 .setValue(THICKNESS, thickness)
                 .setValue(WATERLOGGED, level.getFluidState(pos).is(Fluids.WATER));
 
-        if (BlockSpreadEvent.EVENT.canSkip() || BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, state, growFromPos, pos))
+        if (BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, state, growFromPos, pos)) {
             level.setBlock(pos, state, 3);
+        }
     }
 }

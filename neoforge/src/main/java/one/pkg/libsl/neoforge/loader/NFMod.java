@@ -14,14 +14,27 @@ import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
 import one.pkg.libsl.api.loader.Mod;
 
 public class NFMod implements Mod {
-    private final ModFileInfo info;
+    private final String version;
 
     public NFMod(ModFileInfo info) {
-        this.info = info;
+        this(info, null);
+    }
+
+    public NFMod(ModFileInfo info, String modid) {
+        String resolved = null;
+        if (modid != null) {
+            for (var modInfo : info.getMods()) {
+                if (modid.equals(modInfo.getModId())) {
+                    resolved = modInfo.getVersion().toString();
+                    break;
+                }
+            }
+        }
+        this.version = resolved != null ? resolved : info.versionString();
     }
 
     @Override
     public String version() {
-        return info.versionString();
+        return version;
     }
 }

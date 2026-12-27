@@ -10,39 +10,29 @@
 
 package one.pkg.libsl.fabric;
 
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.state.BlockState;
-import one.pkg.libsl.Static;
 import one.pkg.libsl.api.event.block.BlockBreakEvents;
 import one.pkg.libsl.api.event.block.BlockPlaceEvent;
-import one.pkg.libsl.api.event.client.command.ClientCommandRegistrationEvent;
 import one.pkg.libsl.api.event.command.CommandRegistrationEvent;
 import one.pkg.libsl.api.loader.JavaLoader;
 import one.pkg.libsl.fabric.loader.FLoader;
 import one.pkg.libsl.internal.command.SLCommand;
 import one.pkg.libsl.internal.network.InternalNetworkInit;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 
 public class SpringLotusMod implements ModInitializer {
-    private final Logger logger = LoggerFactory.getLogger(Static.MOD_NAME);
-
     private void initEvents() {
         ServerLevelEvents.LOAD.register(
                 (server, level) ->
@@ -62,11 +52,14 @@ public class SpringLotusMod implements ModInitializer {
             one.pkg.libsl.api.event.lifecycle.ServerLifecycleEvents.STARTED.invoker().onServerStarted(server);
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            ((FLoader) JavaLoader.INSTANCE).updateServer(null);
             one.pkg.libsl.api.event.lifecycle.ServerLifecycleEvents.STOPPING.invoker().onServerStopping(server);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            one.pkg.libsl.api.event.lifecycle.ServerLifecycleEvents.STOPPED.invoker().onServerStopped(server);
+            try {
+                one.pkg.libsl.api.event.lifecycle.ServerLifecycleEvents.STOPPED.invoker().onServerStopped(server);
+            } finally {
+                ((FLoader) JavaLoader.INSTANCE).updateServer(null);
+            }
         });
 
         ServerPlayerEvents.AFTER_RESPAWN.register((_, newPlayer, _) ->
@@ -82,32 +75,36 @@ public class SpringLotusMod implements ModInitializer {
         );
         PlayerBlockBreakEvents.BEFORE.register(
                 (level, player, pos, state, _) ->
-                        BlockBreakEvents.PLAYER_BREAK.invoker().onPlayerBreak(player, level, pos, state)
+                        BlockBreakEvents.PLAYER_BREAK.canSkip() ||
+                                BlockBreakEvents.PLAYER_BREAK.invoker().onPlayerBreak(player, level, pos, state)
         );
 
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND) {
+            if (world.isClientSide() || BlockPlaceEvent.EVENT.canSkip()) {
                 return InteractionResult.PASS;
             }
-
-            BlockPos targetPos = world.getBlockState(hitResult.getBlockPos()).hasBlockEntity() ?
-                    hitResult.getBlockPos() :
-                    hitResult.getBlockPos().relative(hitResult.getDirection());
 
             ItemStack heldItem = player.getItemInHand(hand);
-            boolean isPlacing = heldItem.getItem() instanceof BlockItem;
-
-            if (!isPlacing) {
+            if (!(heldItem.getItem() instanceof BlockItem blockItem)) {
                 return InteractionResult.PASS;
             }
 
-            BlockState logState = world.getBlockState(hitResult.getBlockPos().relative(hitResult.getDirection()));
+            BlockPlaceContext ctx = new BlockPlaceContext(player, hand, heldItem, hitResult);
+            if (!ctx.canPlace()) {
+                return InteractionResult.PASS;
+            }
+
+            BlockPos targetPos = ctx.getClickedPos();
+            BlockState oldState = world.getBlockState(targetPos);
+            BlockState placedState = blockItem.getBlock().getStateForPlacement(ctx);
+            if (placedState == null) {
+                placedState = blockItem.getBlock().defaultBlockState();
+            }
 
             if (!BlockPlaceEvent.EVENT.invoker().onBlockPlace(
-                    player, targetPos, world, logState,
-                    ((BlockItem) heldItem.getItem()).getBlock().defaultBlockState()
+                    player, targetPos, world, oldState, placedState
             )) {
-                return InteractionResult.TRY_WITH_EMPTY_HAND;
+                return InteractionResult.FAIL;
             }
             return InteractionResult.PASS;
         });
@@ -116,8 +113,9 @@ public class SpringLotusMod implements ModInitializer {
                 entity,
                 source,
                 amount
-        ) -> one.pkg.libsl.api.event.entity.ServerLivingEntityEvents.ALLOW_DAMAGE
-                .invoker().allowDamage(entity, source, amount));
+        ) -> one.pkg.libsl.api.event.entity.ServerLivingEntityEvents.ALLOW_DAMAGE.canSkip() ||
+                one.pkg.libsl.api.event.entity.ServerLivingEntityEvents.ALLOW_DAMAGE
+                        .invoker().allowDamage(entity, source, amount));
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((
                 entity,
@@ -132,8 +130,9 @@ public class SpringLotusMod implements ModInitializer {
                         entity,
                         damageSource,
                         damageAmount
-                ) -> one.pkg.libsl.api.event.entity.ServerLivingEntityEvents.ALLOW_DEATH
-                        .invoker().allowDeath(entity, damageSource, damageAmount)
+                ) -> one.pkg.libsl.api.event.entity.ServerLivingEntityEvents.ALLOW_DEATH.canSkip() ||
+                        one.pkg.libsl.api.event.entity.ServerLivingEntityEvents.ALLOW_DEATH
+                                .invoker().allowDeath(entity, damageSource, damageAmount)
         );
 
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) ->
@@ -141,12 +140,9 @@ public class SpringLotusMod implements ModInitializer {
                         .invoker().afterDeath(entity, damageSource));
 
         CommandRegistrationEvent.EVENT.register(
-                (dispatcher, _, _) ->
-                        SLCommand.register(dispatcher, Commands.CommandSelection.INTEGRATED)
+                (dispatcher, _, selection) ->
+                        SLCommand.register(dispatcher, selection)
         );
-
-        if (JavaLoader.INSTANCE.isClient())
-            onClientInitialize();
     }
 
     @Override
@@ -154,30 +150,5 @@ public class SpringLotusMod implements ModInitializer {
         initEvents();
 
         InternalNetworkInit.init();
-    }
-
-    /**
-     * Initializes the mod on the client side.
-     */
-    @Environment(EnvType.CLIENT)
-    private void onClientInitialize() {
-        ClientLifecycleEvents.CLIENT_STARTED.register(
-                client ->
-                        one.pkg.libsl.api.event.client.lifecycle.ClientLifecycleEvents.
-                                CLIENT_STARTED.invoker().onClientStarted(client)
-        );
-
-        ClientLifecycleEvents.CLIENT_STOPPING.register(
-                client ->
-                        one.pkg.libsl.api.event.client.lifecycle.ClientLifecycleEvents.
-                                CLIENT_STOPPING.invoker().onClientStopping(client)
-        );
-
-
-        ClientCommandRegistrationEvent.EVENT.register(
-                (dispatcher, _) -> {
-                    SLCommand.register(dispatcher, Commands.CommandSelection.INTEGRATED);
-                }
-        );
     }
 }

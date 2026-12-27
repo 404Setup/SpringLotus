@@ -9,8 +9,10 @@
     "client.event.MinecraftMixin",
     "client.command.ClientPacketListenerMixin"
   ],
+  "server": [
+    "event.DedicatedServerMixin"
+  ],
   "mixins": [
-    "event.DedicatedServerMixin",
     "event.ItemStackMixin",
     "event.entity.boss.WitherBossMixin"
   ],

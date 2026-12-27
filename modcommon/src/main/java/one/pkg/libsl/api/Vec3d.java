@@ -29,13 +29,14 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Predicate;
 
 /**
  * A class representing a 3D vector with orientation (yaw, pitch) and an associated {@link Level}.
  */
 @SuppressWarnings("all")
-public class Vec3d {
+public class Vec3d implements Cloneable {
     private double x, y, z;
     private float yaw, pitch;
     private Reference<Level> level;
@@ -227,20 +228,28 @@ public class Vec3d {
         return (AsLevel) getLevel();
     }
 
+    private @Nullable Level resolveLoadedLevel() {
+        if (this.level == null) {
+            return null;
+        }
+        Level level1 = this.level.get();
+        if (level1 == null) {
+            return null;
+        }
+        MinecraftServer server = JavaLoader.INSTANCE.server();
+        if (server != null && server.getLevel(level1.dimension()) == level1) {
+            return level1;
+        }
+        return null;
+    }
+
     /**
      * Checks if the level associated with this vector is currently loaded.
      *
      * @return {@code true} if the level is loaded, {@code false} otherwise.
      */
     public boolean isLevelLoaded() {
-        if (this.level == null) {
-            return false;
-        }
-
-        Level level1 = this.level.get();
-
-        MinecraftServer server = JavaLoader.INSTANCE.server();
-        return level1 != null && server != null && server.getLevel(level1.dimension()) != null;
+        return resolveLoadedLevel() != null;
     }
 
     /**
@@ -250,7 +259,7 @@ public class Vec3d {
      */
     @Nullable
     public ChunkPos getChunkPos() {
-        if (isLevelLoaded()) {
+        if (resolveLoadedLevel() != null) {
             return new ChunkPos((int) Math.floor(x / 16.0), (int) Math.floor(z / 16.0));
         }
         return null;
@@ -263,9 +272,9 @@ public class Vec3d {
      */
     @Nullable
     public LevelChunk getLevelChunk() {
-        BlockPos pos = getBlockPos();
-        if (pos != null) {
-            return getLevel().getChunkAt(pos);
+        Level loaded = resolveLoadedLevel();
+        if (loaded != null) {
+            return loaded.getChunkAt(BlockPos.containing(x, y, z));
         }
         return null;
     }
@@ -287,8 +296,8 @@ public class Vec3d {
      */
     @Nullable
     public BlockPos getBlockPos() {
-        if (isLevelLoaded()) {
-            return new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        if (resolveLoadedLevel() != null) {
+            return BlockPos.containing(x, y, z);
         }
         return null;
     }
@@ -300,9 +309,9 @@ public class Vec3d {
      */
     @Nullable
     public BlockState getBlockState() {
-        BlockPos pos = getBlockPos();
-        if (pos != null) {
-            return getLevel().getBlockState(pos);
+        Level loaded = resolveLoadedLevel();
+        if (loaded != null) {
+            return loaded.getBlockState(BlockPos.containing(x, y, z));
         }
 
         return null;
@@ -852,7 +861,23 @@ public class Vec3d {
      */
     @NotNull
     public Vec3d rotate(float yaw, float pitch) {
-        return multiply(yaw, pitch).addRotation(yaw, pitch);
+        double yawRad = Math.toRadians(yaw);
+        double pitchRad = Math.toRadians(pitch);
+
+        double cosPitch = Math.cos(pitchRad);
+        double sinPitch = Math.sin(pitchRad);
+        double y1 = y * cosPitch - z * sinPitch;
+        double z1 = y * sinPitch + z * cosPitch;
+
+        double cosYaw = Math.cos(-yawRad);
+        double sinYaw = Math.sin(-yawRad);
+        double x2 = x * cosYaw + z1 * sinYaw;
+        double z2 = -x * sinYaw + z1 * cosYaw;
+
+        this.x = x2;
+        this.y = y1;
+        this.z = z2;
+        return addRotation(yaw, pitch);
     }
 
     /**
@@ -863,7 +888,7 @@ public class Vec3d {
      */
     @NotNull
     public Vec3d rotate(@NotNull Vec3d vec) {
-        return multiply(vec).addRotation(vec.yaw, vec.pitch);
+        return rotate(vec.yaw, vec.pitch);
     }
 
     /**
@@ -889,9 +914,14 @@ public class Vec3d {
      *
      * @param vec The target vector.
      * @return The distance to the target vector.
+     * @throws IllegalArgumentException if the vectors belong to different levels.
      */
     public double distanceTo(@NotNull Vec3d vec) {
-        return Math.sqrt(distanceToSquared(vec));
+        double sq = distanceToSquared(vec);
+        if (sq < 0) {
+            throw new IllegalArgumentException("Cannot measure distance between Vec3ds of differing worlds");
+        }
+        return Math.sqrt(sq);
     }
 
     /**
@@ -967,12 +997,24 @@ public class Vec3d {
     }
 
     @Override
-    @Nullable
-    public Vec3d clone() {
+    public int hashCode() {
+        Level level1 = (this.level == null) ? null : this.level.get();
+        return Objects.hash(
+                level1,
+                Double.doubleToLongBits(this.x),
+                Double.doubleToLongBits(this.y),
+                Double.doubleToLongBits(this.z),
+                Float.floatToIntBits(this.pitch),
+                Float.floatToIntBits(this.yaw)
+        );
+    }
+
+    @Override
+    public @NotNull Vec3d clone() {
         try {
             return (Vec3d) super.clone();
-        } catch (CloneNotSupportedException _) {
-            return null;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
         }
     }
 }

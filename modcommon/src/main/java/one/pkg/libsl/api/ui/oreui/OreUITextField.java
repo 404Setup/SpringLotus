@@ -40,6 +40,7 @@ public class OreUITextField extends EditBox {
     private int fullHeight;
 
     private boolean hasTitle;
+    private Boolean lastActive;
     private Component renderedMessageActive;
     private Component renderedMessageInactive;
 
@@ -95,19 +96,29 @@ public class OreUITextField extends EditBox {
 
     @Override
     public void setX(int x) {
+        if (this.fullX == x) return;
         this.fullX = x;
         updateBoxBounds();
     }
 
     @Override
     public void setY(int y) {
+        if (this.fullY == y) return;
         this.fullY = y;
         updateBoxBounds();
     }
 
     @Override
     public void setWidth(int width) {
+        if (this.fullWidth == width) return;
         this.fullWidth = width;
+        updateBoxBounds();
+    }
+
+    @Override
+    public void setHeight(int height) {
+        if (this.fullHeight == height) return;
+        this.fullHeight = height;
         updateBoxBounds();
     }
 
@@ -116,11 +127,13 @@ public class OreUITextField extends EditBox {
      */
     private void updateBoxBounds() {
         int shiftY = this.hasTitle ? 20 : 0;
+        int innerHeight = Math.max(0, this.fullHeight - shiftY);
+        int innerWidth = Math.max(0, this.fullWidth - 8);
 
         super.setX(this.fullX + 4);
-        super.setY(this.fullY + shiftY + (this.fullHeight - shiftY - 8) / 2);
-        super.setWidth(this.fullWidth - 8);
-        super.setHeight(this.fullHeight - shiftY);
+        super.setY(this.fullY + shiftY + (innerHeight - 8) / 2);
+        super.setWidth(innerWidth);
+        super.setHeight(innerHeight);
     }
 
     @Override
@@ -132,7 +145,7 @@ public class OreUITextField extends EditBox {
 
     @Override
     public boolean shouldTakeFocusAfterInteraction() {
-        return false;
+        return true;
     }
 
     @Override
@@ -154,18 +167,24 @@ public class OreUITextField extends EditBox {
                     .accept(TextAlignment.LEFT, x, y, renderedMessage);
         }
 
-        int boxX = this.fullX;
-        int boxY = this.fullY + (this.hasTitle ? 20 : 0);
-        int boxWidth = this.fullWidth;
-        int boxHeight = this.fullHeight - (this.hasTitle ? 20 : 0);
+        int shiftY = this.hasTitle ? 20 : 0;
+        int boxX = x;
+        int boxY = y + shiftY;
+        int boxWidth = width;
+        int boxHeight = Math.max(0, height - shiftY);
 
         extractor.fill(boxX, boxY, boxX + boxWidth, boxY + boxHeight, borderColor);
-        extractor.fill(boxX + 2, boxY + 2, boxX + boxWidth - 2, boxY + boxHeight - 2, bgColor);
-        if (active) {
-            extractor.fill(boxX + 2, boxY + 2, boxX + boxWidth - 2, boxY + 6, innerShadowColor);
+        if (boxWidth > 4 && boxHeight > 4) {
+            extractor.fill(boxX + 2, boxY + 2, boxX + boxWidth - 2, boxY + boxHeight - 2, bgColor);
+            if (active && boxHeight > 6) {
+                extractor.fill(boxX + 2, boxY + 2, boxX + boxWidth - 2, boxY + 6, innerShadowColor);
+            }
         }
 
-        this.setTextColor(active ? 0xFFFFFFFF : 0xFF48494A);
+        if (this.lastActive == null || this.lastActive != active) {
+            this.lastActive = active;
+            this.setTextColor(active ? 0xFFFFFFFF : 0xFF48494A);
+        }
         super.extractWidgetRenderState(extractor, mouseX, mouseY, partialTick);
     }
 

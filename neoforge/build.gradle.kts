@@ -1,5 +1,3 @@
-import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-
 plugins {
     `maven-publish`
     id("libsl-publish")
@@ -47,7 +45,7 @@ neoForge {
     }
 
     mods {
-        create("libsl") {
+        create(rootProject.property("mod_id")!! as String) {
             sourceSet(sourceSets.main.get())
         }
     }

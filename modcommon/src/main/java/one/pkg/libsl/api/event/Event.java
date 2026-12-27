@@ -12,6 +12,7 @@ package one.pkg.libsl.api.event;
 
 import java.lang.reflect.Array;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -21,8 +22,8 @@ import java.util.function.Function;
  */
 public class Event<T> {
     private final Function<T[], T> invokerFactory;
-    private T invoker;
-    private T[] handlers;
+    private volatile T invoker;
+    private volatile T[] handlers;
 
     /**
      * Creates a new event registry.
@@ -54,14 +55,12 @@ public class Event<T> {
      *
      * @param listener the listener to register
      */
-    public void register(T listener) {
-        this.handlers = Arrays.copyOf(this.handlers, this.handlers.length + 1);
-        this.handlers[this.handlers.length - 1] = listener;
-        if (this.handlers.length == 1) {
-            this.invoker = this.handlers[0];
-        } else {
-            this.invoker = this.invokerFactory.apply(this.handlers);
-        }
+    public synchronized void register(T listener) {
+        Objects.requireNonNull(listener, "listener must not be null");
+        T[] next = Arrays.copyOf(this.handlers, this.handlers.length + 1);
+        next[next.length - 1] = listener;
+        this.handlers = next;
+        this.invoker = next.length == 1 ? listener : this.invokerFactory.apply(next);
     }
 
     /**

@@ -151,6 +151,7 @@ public interface INet {
      * @param payloads the payloads
      */
     default void send(@NotNull ServerPlayer player, @NotNull CustomPacketPayload... payloads) {
+        if (payloads.length == 0) return;
         player.connection.send(NetUtils.makeClientbound(payloads));
     }
 
@@ -161,6 +162,7 @@ public interface INet {
      * @param payloads the payloads
      */
     default void send(@NotNull ServerPlayer player, @NotNull Collection<? extends CustomPacketPayload> payloads) {
+        if (payloads.isEmpty()) return;
         player.connection.send(NetUtils.makeClientbound(payloads));
     }
 
@@ -171,6 +173,7 @@ public interface INet {
      */
     @SuppressWarnings("all")
     default void broadcast(@NotNull CustomPacketPayload... payloads) {
+        if (payloads.length == 0) return;
         var server = JavaLoader.INSTANCE.server();
         if (server != null)
             server.getPlayerList().broadcastAll(NetUtils.makeClientbound(payloads));

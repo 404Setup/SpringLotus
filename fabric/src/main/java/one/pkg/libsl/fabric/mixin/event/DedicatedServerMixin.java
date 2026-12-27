@@ -13,6 +13,8 @@ package one.pkg.libsl.fabric.mixin.event;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
 import one.pkg.libsl.api.event.lifecycle.ServerLifecycleEvents;
+import one.pkg.libsl.api.loader.JavaLoader;
+import one.pkg.libsl.fabric.loader.FLoader;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,6 +27,8 @@ public class DedicatedServerMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/UserNameToIdResolver;resolveOfflineUsers(Z)V")
     )
     private void springlotus$initServer(CallbackInfoReturnable<Boolean> cir) {
-        ServerLifecycleEvents.ABOUT_STARTING.invoker().onServerAboutStarting((MinecraftServer) (Object) this);
+        MinecraftServer server = (MinecraftServer) (Object) this;
+        ((FLoader) JavaLoader.INSTANCE).updateServer(server);
+        ServerLifecycleEvents.ABOUT_STARTING.invoker().onServerAboutStarting(server);
     }
 }

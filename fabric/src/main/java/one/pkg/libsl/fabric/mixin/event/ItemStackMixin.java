@@ -10,7 +10,6 @@
 
 package one.pkg.libsl.fabric.mixin.event;
 
-import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -41,11 +40,10 @@ public class ItemStackMixin {
             int newDamage,
             @Nullable ServerPlayer player,
             Consumer<Item> onBreak,
-            CallbackInfo ci,
-            @Local(name = "item") Item item
+            CallbackInfo ci
     ) {
         if (this.count == 1 && !ItemBrokeEvent.EVENT.canSkip()) {
-            ItemBrokeEvent.EVENT.invoker().onItemBroken(player, item);
+            ItemBrokeEvent.EVENT.invoker().onItemBroken(player, ((ItemStack) (Object) this).getItem());
         }
     }
 }

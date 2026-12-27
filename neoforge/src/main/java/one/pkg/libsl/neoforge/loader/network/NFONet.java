@@ -10,9 +10,20 @@
 
 package one.pkg.libsl.neoforge.loader.network;
 
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import one.pkg.libsl.api.network.CNetHandler;
+import one.pkg.libsl.api.network.ICNet;
+import one.pkg.libsl.api.network.NetHandler;
+import one.pkg.libsl.api.network.NetSrc;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Optional networking implementation for NeoForge.
@@ -37,7 +48,74 @@ public class NFONet extends NFNet {
     }
 
     @Override
+    public boolean canSend(ServerPlayer player, Identifier channelName) {
+        return parent.canSend(player, channelName);
+    }
+
+    @Override
+    public boolean canSend(ServerPlayer player, CustomPacketPayload payload) {
+        return parent.canSend(player, payload);
+    }
+
+    @Override
+    public boolean canSend(@NotNull ServerPlayer player, CustomPacketPayload.Type<?> type) {
+        return parent.canSend(player, type);
+    }
+
+    @Override
+    public boolean canSend(ServerGamePacketListenerImpl listener, Identifier channelName) {
+        return parent.canSend(listener, channelName);
+    }
+
+    @Override
+    public boolean canSend(ServerGamePacketListenerImpl listener, CustomPacketPayload.Type<?> type) {
+        return parent.canSend(listener, type);
+    }
+
+    @Override
+    public boolean canSend(ServerGamePacketListenerImpl listener, CustomPacketPayload payload) {
+        return parent.canSend(listener, payload);
+    }
+
+    @Override
+    public <T extends CustomPacketPayload> void registerPayload(
+            @NotNull CustomPacketPayload.Type<T> type,
+            @NotNull StreamCodec<FriendlyByteBuf, T> codec,
+            @Nullable NetSrc.Direction direction,
+            boolean clientBound,
+            boolean serverBound
+    ) {
+        parent.registerPayloadInternal(type, codec, direction, clientBound, serverBound, true);
+    }
+
+    @Override
+    public <T extends CustomPacketPayload> void serverHandler(
+            @NotNull CustomPacketPayload.Type<T> type,
+            @NotNull NetHandler handler
+    ) {
+        parent.serverHandler(type, handler);
+    }
+
+    @Override
+    public <T extends CustomPacketPayload> void clientHandler(
+            @NotNull CustomPacketPayload.Type<T> type,
+            @NotNull CNetHandler handler
+    ) {
+        parent.clientHandler(type, handler);
+    }
+
+    @Override
     public void handle(@NotNull CustomPacketPayload payload, @NotNull IPayloadContext context) {
-        super.handle(payload, context);
+        parent.handle(payload, context);
+    }
+
+    @Override
+    public void onPayloadRegistrar(PayloadRegistrar registrar) {
+        parent.registerWithOptionalFilter(registrar, true);
+    }
+
+    @Override
+    public ICNet client() {
+        return parent.client();
     }
 }

@@ -40,19 +40,17 @@ public abstract class EatBlockGoalMixin extends Goal {
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/level/Level;destroyBlock(Lnet/minecraft/core/BlockPos;Z)Z",
-                    shift = At.Shift.AFTER
+                    shift = At.Shift.BEFORE
             ),
             cancellable = true
     )
     private void springlotus$tickInvokeDestroyBlock(CallbackInfo ci, @Local BlockPos pos) {
         if (BlockBreakEvents.ENTITY_UPDATE.canSkip()) return;
 
-        // TODO: Needs improvement
         BlockState state = this.level.getBlockState(pos);
 
         if (!BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(this.mob, this.level, pos, state)) {
             ci.cancel();
-            this.mob.ate();
         }
     }
 
@@ -61,19 +59,17 @@ public abstract class EatBlockGoalMixin extends Goal {
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/level/Level;levelEvent(ILnet/minecraft/core/BlockPos;I)V",
-                    shift = At.Shift.AFTER
+                    shift = At.Shift.BEFORE
             ),
             cancellable = true
     )
     private void springlotus$invokeLevelEvent(CallbackInfo ci, @Local(name = "below") BlockPos below) {
         if (BlockBreakEvents.ENTITY_UPDATE.canSkip()) return;
 
-        // TODO: Needs improvement
         BlockState state = this.level.getBlockState(below);
 
         if (!BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(this.mob, this.level, below, state)) {
             ci.cancel();
-            this.mob.ate();
         }
     }
 }

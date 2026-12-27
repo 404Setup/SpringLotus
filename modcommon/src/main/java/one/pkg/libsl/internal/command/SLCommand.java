@@ -30,14 +30,22 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SLCommand {
-    private static final List<DialogPayload> dialogs = new ArrayList<>();
+    private static final Map<String, List<DialogPayload>> DIALOGS = new ConcurrentHashMap<>();
     private static final Logger logger = LoggerFactory.getLogger("SpringLotus");
 
+    private static List<DialogPayload> queueFor(CommandSourceStack source) {
+        String key = source.isPlayer() && source.getPlayer() != null
+                ? source.getPlayer().getStringUUID()
+                : source.getTextName();
+        return DIALOGS.computeIfAbsent(key, _ -> new ArrayList<>());
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Commands.CommandSelection environment) {
-        String baseCmd = environment == null || environment == Commands.CommandSelection.INTEGRATED ?
-                "springlotusc" : "springlotus";
+        String baseCmd = environment == null ? "springlotusc" : "springlotus";
 
         var cmd = Commands.literal(baseCmd)
                 .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
@@ -57,7 +65,10 @@ public class SLCommand {
     }
 
     private static int cleanDialog(CommandContext<CommandSourceStack> context) {
-        dialogs.clear();
+        List<DialogPayload> dialogs = queueFor(context.getSource());
+        synchronized (dialogs) {
+            dialogs.clear();
+        }
         context.getSource().sendSuccess(() ->
                 Component.literal("[SpringLotus] ").withStyle(ChatFormatting.AQUA).append(
                         Component.literal("Dialogs cleared successfully").withStyle(ChatFormatting.GREEN)
@@ -68,7 +79,10 @@ public class SLCommand {
     private static int addDialog(CommandContext<CommandSourceStack> context) {
         String title = context.getArgument("title", String.class);
         String desc = context.getArgument("desc", String.class);
-        dialogs.add(new DialogPayload(title, desc, true));
+        List<DialogPayload> dialogs = queueFor(context.getSource());
+        synchronized (dialogs) {
+            dialogs.add(new DialogPayload(title, desc, true));
+        }
         context.getSource().sendSuccess(() ->
                 Component.literal("[SpringLotus] ").withStyle(ChatFormatting.AQUA).append(
                         Component.literal("Dialog added successfully").withStyle(ChatFormatting.GREEN)
@@ -76,39 +90,63 @@ public class SLCommand {
         return 1;
     }
 
-    private static int sendDialog(CommandContext<CommandSourceStack> context) {
-        if (dialogs.isEmpty()) {
-            context.getSource().sendFailure(Component.literal("[SpringLotus] No dialogs to send")
+    private static int sendDialog(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        List<DialogPayload> dialogs = queueFor(context.getSource());
+        DialogsPayload payload;
+        synchronized (dialogs) {
+            if (dialogs.isEmpty()) {
+                context.getSource().sendFailure(Component.literal("[SpringLotus] No dialogs to send")
+                        .withStyle(ChatFormatting.RED));
+                return 0;
+            }
+            payload = new DialogsPayload(dialogs);
+        }
+        EntitySelector selector = context.getArgument("player", EntitySelector.class);
+        int sentCount = 0;
+        for (var player : selector.findPlayers(context.getSource())) {
+            if (JavaLoader.INSTANCE.net().canSend(player, DialogsPayload.TYPE)) {
+                payload.send(player);
+                sentCount++;
+            } else {
+                logger.warn("Player {} cannot receive dialog", player.getDisplayName().getString());
+            }
+        }
+        if (sentCount == 0) {
+            context.getSource().sendFailure(Component.literal("[SpringLotus] No target players could receive the dialog")
                     .withStyle(ChatFormatting.RED));
             return 0;
         }
-        EntitySelector selector = context.getArgument("player", EntitySelector.class);
-        try {
-            for (var player : selector.findPlayers(context.getSource())) {
-                if (JavaLoader.INSTANCE.net().canSend(player, dialogs.getFirst())) {
-                    new DialogsPayload(dialogs).send(player);
-                } else {
-                    logger.warn("Player {} cannot receive dialog", player.getDisplayName().getString());
-                }
-            }
+        synchronized (dialogs) {
             dialogs.clear();
-            context.getSource().sendSuccess(() ->
-                    Component.literal("[SpringLotus] ").withStyle(ChatFormatting.AQUA).append(
-                            Component.literal("Dialog sent successfully").withStyle(ChatFormatting.GREEN)
-                    ), false);
-        } catch (CommandSyntaxException e) {
-            throw new RuntimeException(e);
         }
-        return 1;
+        final int finalSentCount = sentCount;
+        context.getSource().sendSuccess(() ->
+                Component.literal("[SpringLotus] ").withStyle(ChatFormatting.AQUA).append(
+                        Component.literal("Dialog sent to " + finalSentCount + " player(s)").withStyle(ChatFormatting.GREEN)
+                ), false);
+        return finalSentCount;
     }
 
     private static int testOreUI(CommandContext<CommandSourceStack> context) {
-        if (!JavaLoader.INSTANCE.isClient()) {
+        if (!JavaLoader.INSTANCE.isClient() || !context.getSource().isPlayer()) {
             context.getSource().sendFailure(
                     Component.literal("[SpringLotus] ")
                             .withStyle(ChatFormatting.AQUA)
                             .append(
                                     Component.literal("OreUI test command can only be executed by a player on the client side")
+                                            .withStyle(ChatFormatting.RED)
+                            )
+            );
+            return 0;
+        }
+        var server = context.getSource().getServer();
+        var player = context.getSource().getPlayer();
+        if (server != null && server.isSingleplayer() && player != null && !server.isSingleplayerOwner(player.nameAndId())) {
+            context.getSource().sendFailure(
+                    Component.literal("[SpringLotus] ")
+                            .withStyle(ChatFormatting.AQUA)
+                            .append(
+                                    Component.literal("OreUI test command can only be executed by the local client player")
                                             .withStyle(ChatFormatting.RED)
                             )
             );

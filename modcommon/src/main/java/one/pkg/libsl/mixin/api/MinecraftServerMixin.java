@@ -23,7 +23,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class MinecraftServerMixin {
     @Inject(method = "getServerModName", at = @At("HEAD"), cancellable = true)
     private void libsl$getServerModName(CallbackInfoReturnable<String> cir) {
-        cir.setReturnValue(JavaLoader.INSTANCE.getServerModName());
+        String modName = JavaLoader.INSTANCE.getServerModName();
+        if (modName != null) {
+            cir.setReturnValue(modName);
+        }
     }
 
     @Redirect(
@@ -31,7 +34,7 @@ public class MinecraftServerMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/network/chat/Component;nullToEmpty(Ljava/lang/String;)Lnet/minecraft/network/chat/Component;")
     )
     private static Component libsl$nullToEmpty(String text) {
-        if (JavaLoader.INSTANCE.getServerMotd() != null) return JavaLoader.INSTANCE.getServerMotd();
-        return Component.nullToEmpty(text);
+        Component motd = JavaLoader.INSTANCE.getServerMotd();
+        return motd != null ? motd : Component.nullToEmpty(text);
     }
 }

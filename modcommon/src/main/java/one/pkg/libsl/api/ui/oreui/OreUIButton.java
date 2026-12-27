@@ -118,13 +118,16 @@ public class OreUIButton extends Button {
         float targetClick = isPressed ? 1.0f : 0.0f;
         this.clickProgress = Mth.lerp(0.4f, this.clickProgress, targetClick);
 
-        int dx = (int) (width * 0.02f * this.clickProgress);
-        int dy = (int) (height * 0.02f * this.clickProgress);
+        int dx = Math.round(width * 0.02f * this.clickProgress);
+        int dy = Math.round(height * 0.02f * this.clickProgress);
+        if (this.clickProgress > 0.5f && height >= 12 && dy == 0) {
+            dy = 1;
+        }
 
         int rX = x + dx;
         int rY = y + dy;
-        int rW = width - dx * 2;
-        int rH = height - dy * 2;
+        int rW = Math.max(0, width - dx * 2);
+        int rH = Math.max(0, height - dy * 2);
 
         int bgColor = 0;
         int borderColor = 0xFF1E1E1F;
@@ -140,14 +143,16 @@ public class OreUIButton extends Button {
 
         if (style == Style.CATEGORY_SELECTED || style == Style.CATEGORY_UNSELECTED) {
             extractor.fill(x, y, x + width, y + height, hoveredOrActive ? 0x1AFFFFFF : 0x00000000);
-            if (style == Style.CATEGORY_SELECTED) {
+            if (style == Style.CATEGORY_SELECTED && height > 8) {
                 extractor.fill(x, y + 4, x + 4, y + height - 4, 0xFF4A9E32);
             }
-        } else {
+        } else if (rW > 0 && rH > 0) {
             extractor.fill(rX, rY, rX + rW, rY + rH, borderColor);
-            extractor.fill(rX + 2, rY + 2, rX + rW - 2, rY + rH - 2, bgColor);
+            if (rW > 4 && rH > 4) {
+                extractor.fill(rX + 2, rY + 2, rX + rW - 2, rY + rH - 2, bgColor);
+            }
 
-            if (!disabled && style != Style.GREEN && style != Style.FLAT) {
+            if (!disabled && style != Style.GREEN && style != Style.FLAT && rW > 4 && rH > 8) {
                 extractor.fill(rX + 2, rY + rH - 6, rX + rW - 2, rY + rH - 2, 0xFF58585A);
             }
         }
@@ -165,18 +170,26 @@ public class OreUIButton extends Button {
             String fullText = this.cachedFullString;
             if (!fullText.isEmpty()) {
                 if (style == Style.CATEGORY_SELECTED || style == Style.CATEGORY_UNSELECTED) {
+                    int codePointCount = fullText.codePointCount(0, fullText.length());
                     long time = System.currentTimeMillis() / 200;
-                    int scrollAmount = (int) (time % (fullText.length() + 10));
-                    if (scrollAmount > fullText.length()) {
-                        scrollAmount = 0;
+                    int scrollCp = (int) (time % (codePointCount + 10));
+                    if (scrollCp > codePointCount) {
+                        scrollCp = 0;
                     }
+                    int splitIdx = fullText.offsetByCodePoints(0, scrollCp);
                     String scrolledText = fullText
-                            .substring(scrollAmount) + "   " + fullText.substring(0, scrollAmount);
-                    String trimmed = font.plainSubstrByWidth(scrolledText, Math.max(0, maxTextWidth));
+                            .substring(splitIdx) + "   " + fullText.substring(0, splitIdx);
+                    String trimmed = font.plainSubstrByWidth(scrolledText, maxTextWidth);
                     renderedMessage = Component.literal(trimmed).withStyle(coloredMessage.getStyle());
                 } else {
-                    String trimmed = font.plainSubstrByWidth(fullText, Math.max(0, maxTextWidth - font.width("...")));
-                    renderedMessage = Component.literal(trimmed + "...").withStyle(coloredMessage.getStyle());
+                    int ellipsisWidth = font.width("...");
+                    if (maxTextWidth <= ellipsisWidth) {
+                        String trimmed = font.plainSubstrByWidth(fullText, maxTextWidth);
+                        renderedMessage = Component.literal(trimmed).withStyle(coloredMessage.getStyle());
+                    } else {
+                        String trimmed = font.plainSubstrByWidth(fullText, maxTextWidth - ellipsisWidth);
+                        renderedMessage = Component.literal(trimmed + "...").withStyle(coloredMessage.getStyle());
+                    }
                 }
             }
         }

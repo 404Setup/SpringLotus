@@ -10,7 +10,6 @@
 
 package one.pkg.libsl.neoforge.mixin.event;
 
-import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
@@ -38,10 +37,14 @@ public class ItemStackMixin {
             )
     )
     private void onItemBroke(
-            int newDamage, LivingEntity player, Consumer<Item> onBreak, CallbackInfo ci, @Local(name = "item") Item item
+            int newDamage, LivingEntity player, Consumer<Item> onBreak, CallbackInfo ci
     ) {
-        if (this.count == 1 && !ItemBrokeEvent.EVENT.canSkip() && player instanceof ServerPlayer serverPlayer) {
-            ItemBrokeEvent.EVENT.invoker().onItemBroken(serverPlayer, item);
+        if (this.count == 1 && !ItemBrokeEvent.EVENT.canSkip() &&
+                (player == null || player instanceof ServerPlayer)) {
+            ItemBrokeEvent.EVENT.invoker().onItemBroken(
+                    player instanceof ServerPlayer serverPlayer ? serverPlayer : null,
+                    ((ItemStack) (Object) this).getItem()
+            );
         }
     }
 }

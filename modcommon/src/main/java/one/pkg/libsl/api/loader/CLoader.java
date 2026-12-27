@@ -13,8 +13,8 @@ package one.pkg.libsl.api.loader;
 import net.minecraft.network.chat.Component;
 
 public abstract class CLoader implements ILoader {
-    private String serverModName = "vanilla";
-    private Component component;
+    private volatile String serverModName;
+    private volatile Component component;
 
     @Override
     public String getServerModName() {

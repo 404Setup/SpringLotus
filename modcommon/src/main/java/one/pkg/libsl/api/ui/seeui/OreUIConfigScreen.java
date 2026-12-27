@@ -22,12 +22,12 @@ import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import one.pkg.libsl.api.ui.oreui.OreUIButton;
+import one.pkg.libsl.api.ui.oreui.OreUIDropdown;
 import one.pkg.libsl.api.ui.oreui.OreUIScrollList;
 import one.pkg.libsl.api.ui.oreui.OreUITextField;
 import one.pkg.libsl.api.ui.seeui.annotations.DisplayMode;
@@ -50,6 +50,7 @@ public class OreUIConfigScreen extends OptionsSubScreen {
     private final Component cachedTitle;
     private String activeCategory = null;
     private OreUIButton activeCategoryButton = null;
+    private boolean saved = false;
 
     /**
      * Creates a new OreUI configuration screen.
@@ -65,6 +66,19 @@ public class OreUIConfigScreen extends OptionsSubScreen {
         this.onSaved = onSaved;
         this.keyword = getKeyword(configClass);
         this.cachedTitle = this.title.copy().withStyle(Style.EMPTY.withColor(0xFFFFFFFF).withBold(true));
+    }
+
+    private void runOnSaved() {
+        if (!saved) {
+            saved = true;
+            if (onSaved != null) onSaved.run();
+        }
+    }
+
+    @Override
+    public void onClose() {
+        runOnSaved();
+        this.minecraft.gui.setScreen(this.lastScreen);
     }
 
     /**
@@ -83,20 +97,28 @@ public class OreUIConfigScreen extends OptionsSubScreen {
      * Splits a string into lines based on maximum width, avoiding O(N^2) memory allocations.
      */
     private static List<String> splitStringByWidth(String text, Font font, int maxTextWidth, int maxLines) {
+        if (text == null || text.isEmpty() || maxTextWidth <= 0) {
+            return List.of();
+        }
         List<String> lines = new ArrayList<>();
         StringBuilder currentLine = new StringBuilder();
         int currentLineWidth = 0;
 
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\n') {
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            i += Character.charCount(codePoint);
+            if (codePoint == '\n') {
                 lines.add(currentLine.toString());
                 currentLine.setLength(0);
                 currentLineWidth = 0;
+                if (maxLines > 0 && lines.size() >= maxLines) {
+                    break;
+                }
                 continue;
             }
 
-            int charWidth = font.width(String.valueOf(c));
+            String ch = new String(Character.toChars(codePoint));
+            int charWidth = font.width(ch);
             if (currentLineWidth + charWidth > maxTextWidth && !currentLine.isEmpty()) {
                 lines.add(currentLine.toString());
                 currentLine.setLength(0);
@@ -106,7 +128,7 @@ public class OreUIConfigScreen extends OptionsSubScreen {
                 }
             }
 
-            currentLine.append(c);
+            currentLine.appendCodePoint(codePoint);
             currentLineWidth += charWidth;
         }
         if ((maxLines <= 0 || lines.size() < maxLines) && !currentLine.isEmpty()) {
@@ -141,15 +163,17 @@ public class OreUIConfigScreen extends OptionsSubScreen {
         categoriesMap.clear();
         parseConfig();
 
-        int listWidth = Math.min(this.width - 40, 600);
+        int listWidth = Math.max(20, Math.min(this.width - 40, 600));
         int listX = (this.width - listWidth) / 2;
         int listY = 50;
-        int listHeight = this.height - listY - 50;
+        int listHeight = Math.max(20, this.height - listY - 50);
 
-        int leftWidth = 150;
-        int rightWidth = listWidth - leftWidth - 10;
+        int gap = 10;
+        int leftWidth = Math.min(150, Math.max(10, listWidth / 3));
+        int rightWidth = Math.max(10, listWidth - leftWidth - gap);
         int leftX = listX;
-        int rightX = listX + leftWidth + 10;
+        int rightX = listX + leftWidth + gap;
+        int entryWidth = Math.max(10, rightWidth - 20);
 
         OreUIScrollList categoryList = OreUIScrollList.builder().pos(leftX, listY)
                 .size(leftWidth, listHeight).itemHeight(27).build();
@@ -182,10 +206,11 @@ public class OreUIConfigScreen extends OptionsSubScreen {
                     oreBtn.setStyle(OreUIButton.Style.CATEGORY_SELECTED);
                 }
 
-                showCategory(scrollList, activeCategory, categoriesMap.get(activeCategory),
-                        rightWidth - 20);
+                scrollList.setFocused(null);
+                scrollList.setSelected(null);
+                showCategory(scrollList, activeCategory, categoriesMap.get(activeCategory), entryWidth);
                 scrollList.setScrollAmount(0);
-            }).pos(0, 0).size(leftWidth - 10, 20).style(btnStyle);
+            }).pos(0, 0).size(Math.max(10, leftWidth - 10), 20).style(btnStyle);
 
             if (catTooltip != null) {
                 btnBuilder.tooltip(Tooltip.create(catTooltip));
@@ -199,12 +224,11 @@ public class OreUIConfigScreen extends OptionsSubScreen {
         }
 
         if (activeCategory != null) {
-            showCategory(scrollList, activeCategory, categoriesMap.get(activeCategory),
-                    rightWidth - 20);
+            showCategory(scrollList, activeCategory, categoriesMap.get(activeCategory), entryWidth);
         }
 
         OreUIButton doneBtn = OreUIButton.oreUIBuilder(CommonComponents.GUI_DONE, (_) -> {
-                    if (onSaved != null) onSaved.run();
+                    runOnSaved();
                     this.minecraft.gui.setScreen(this.lastScreen);
                 }).pos(this.width / 2 - 100, this.height - 40).size(200, 24)
                 .style(OreUIButton.Style.GREEN).build();
@@ -251,16 +275,16 @@ public class OreUIConfigScreen extends OptionsSubScreen {
                 Component.translatable(tooltipKey) : null;
 
         Font font = Minecraft.getInstance().font;
-        int maxTextWidth = entryWidth - 20;
+        int maxTextWidth = Math.max(10, entryWidth - 20);
 
         List<String> titleLines = splitStringByWidth(headerText.getString(), font, maxTextWidth, 0);
         List<String> tooltipLines = catTooltip != null
                 ? splitStringByWidth(catTooltip.getString(), font, maxTextWidth, 0)
                 : List.of();
 
-        int _totalTextHeight = 8 + (titleLines.size() - 1) * 12;
+        int _totalTextHeight = titleLines.isEmpty() ? 0 : 8 + (titleLines.size() - 1) * 12;
         if (!tooltipLines.isEmpty()) {
-            _totalTextHeight += 6 + tooltipLines.size() * 12;
+            _totalTextHeight += (titleLines.isEmpty() ? 0 : 6) + tooltipLines.size() * 12;
         }
         final int totalTextHeight = _totalTextHeight;
         int headerHeight = Math.max(30, totalTextHeight + 16);
@@ -293,18 +317,19 @@ public class OreUIConfigScreen extends OptionsSubScreen {
             protected void extractWidgetRenderState(@NonNull GuiGraphicsExtractor extractor,
                                                     int mouseX, int mouseY, float partialTick) {
                 int textY = this.getY() + (this.getHeight() - totalTextHeight) / 2;
+                var textRenderer = extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE);
 
                 for (Component tLine : precalculatedTitleLines) {
-                    extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                            .accept(TextAlignment.LEFT, this.getX() + 10, textY, tLine);
+                    textRenderer.accept(TextAlignment.LEFT, this.getX() + 10, textY, tLine);
                     textY += 12;
                 }
 
                 if (!precalculatedTooltipLines.isEmpty()) {
-                    textY += 2;
+                    if (!precalculatedTitleLines.isEmpty()) {
+                        textY += 2;
+                    }
                     for (Component line : precalculatedTooltipLines) {
-                        extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                                .accept(TextAlignment.LEFT, this.getX() + 10, textY, line);
+                        textRenderer.accept(TextAlignment.LEFT, this.getX() + 10, textY, line);
                         textY += 12;
                     }
                 }
@@ -332,27 +357,26 @@ public class OreUIConfigScreen extends OptionsSubScreen {
      * @return The created widget.
      */
     private AbstractWidget createWidgetWithAutoSave(OreUIConfigEntry entry, int entryWidth) {
-        int compWidth = entry instanceof OreUIConfigEntry.BooleanEntry ? 36 : Math.min(200, entryWidth / 2);
+        int compWidth = entry instanceof OreUIConfigEntry.BooleanEntry ? 36 : Math.max(10, Math.min(200, entryWidth / 2));
         int compHeight = 24;
 
         AbstractWidget component = entry.createWidget(0, 0, compWidth, compHeight);
         Component tooltip = entry.getTooltip();
 
-        int widgetHeight = 34;
         Font font = Minecraft.getInstance().font;
-        int maxTextWidth = entryWidth - compWidth - 30;
+        int maxTextWidth = Math.max(10, entryWidth - compWidth - 30);
 
         List<String> titleLines = splitStringByWidth(entry.getLabel().getString(), font, maxTextWidth, 0);
         List<String> tooltipLines = tooltip != null
                 ? splitStringByWidth(tooltip.getString(), font, maxTextWidth, 3)
                 : List.of();
 
-        int _totalTextHeight = 8 + (titleLines.size() - 1) * 12;
+        int _totalTextHeight = titleLines.isEmpty() ? 0 : 8 + (titleLines.size() - 1) * 12;
         if (!tooltipLines.isEmpty()) {
-            _totalTextHeight += 6 + tooltipLines.size() * 12;
+            _totalTextHeight += (titleLines.isEmpty() ? 0 : 6) + tooltipLines.size() * 12;
         }
         final int totalTextHeight = _totalTextHeight;
-        widgetHeight = Math.max(34, totalTextHeight + 16);
+        final int widgetHeight = Math.max(34, totalTextHeight + 16);
 
         List<Component> precalculatedTitleLines = new ArrayList<>(titleLines.size());
         for (String tLine : titleLines) {
@@ -364,7 +388,15 @@ public class OreUIConfigScreen extends OptionsSubScreen {
             precalculatedTooltipLines.add(Component.literal(line).withStyle(Style.EMPTY.withColor(0xFFA0A0A0)));
         }
 
-        return new AbstractWidget(0, 0, entryWidth, widgetHeight, entry.getLabel()) {
+        class EntryWrapper extends AbstractWidget implements OreUIScrollList.DropdownHost {
+            EntryWrapper() {
+                super(0, 0, entryWidth, widgetHeight, entry.getLabel());
+            }
+
+            @Override
+            public OreUIDropdown getDropdown() {
+                return component instanceof OreUIDropdown dropdown ? dropdown : null;
+            }
 
             @Override
             public void setWidth(int width) {
@@ -393,26 +425,29 @@ public class OreUIConfigScreen extends OptionsSubScreen {
                         this.getY() + this.getHeight(), 0x33FFFFFF);
 
                 int textY = this.getY() + (this.getHeight() - totalTextHeight) / 2;
+                var textRenderer = extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE);
 
                 for (Component tLine : precalculatedTitleLines) {
-                    extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                            .accept(TextAlignment.LEFT, this.getX() + 10, textY, tLine);
+                    textRenderer.accept(TextAlignment.LEFT, this.getX() + 10, textY, tLine);
                     textY += 12;
                 }
 
                 if (!precalculatedTooltipLines.isEmpty()) {
-                    textY += 2; // Extra space between title and tooltip
+                    if (!precalculatedTitleLines.isEmpty()) {
+                        textY += 2; // Extra space between title and tooltip
+                    }
                     for (Component line : precalculatedTooltipLines) {
-                        extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                                .accept(TextAlignment.LEFT, this.getX() + 10, textY, line);
+                        textRenderer.accept(TextAlignment.LEFT, this.getX() + 10, textY, line);
                         textY += 12;
                     }
                 }
 
-                component.setX(this.getX() + this.getWidth() - compWidth - 10);
-                component.setY(this.getY() + (this.getHeight() - compHeight) / 2);
-                component.setWidth(compWidth);
-                component.setHeight(compHeight);
+                int targetX = this.getX() + this.getWidth() - compWidth - 10;
+                int targetY = this.getY() + (this.getHeight() - compHeight) / 2;
+                if (component.getX() != targetX) component.setX(targetX);
+                if (component.getY() != targetY) component.setY(targetY);
+                if (component.getWidth() != compWidth) component.setWidth(compWidth);
+                if (component.getHeight() != compHeight) component.setHeight(compHeight);
 
                 component.extractRenderState(extractor, mouseX, mouseY, partialTick);
             }
@@ -426,7 +461,6 @@ public class OreUIConfigScreen extends OptionsSubScreen {
                         OreUIConfigScreen.this.setFocused(null);
                     } else if (component instanceof OreUITextField) {
                         this.setFocused(true);
-                        OreUIConfigScreen.this.setFocused(this);
                     }
                     return result;
                 }
@@ -475,9 +509,15 @@ public class OreUIConfigScreen extends OptionsSubScreen {
             public void setFocused(boolean focused) {
                 component.setFocused(focused);
             }
+        }
+        return new EntryWrapper();
+    }
 
-
-        };
+    private static boolean isNumericType(Class<?> type) {
+        return type == int.class || type == Integer.class
+                || type == long.class || type == Long.class
+                || type == double.class || type == Double.class
+                || type == float.class || type == Float.class;
     }
 
     /**
@@ -497,13 +537,14 @@ public class OreUIConfigScreen extends OptionsSubScreen {
                                          String comment, double min, double max,
                                          EntryMode mode, DisplayMode displayMode) {
         Class<?> type = field.getType();
-        if (mode == EntryMode.CYCLE && displayMode != null)
+        if (mode == EntryMode.CYCLE && displayMode != null && displayMode.cycleValues().length > 0)
             return new OreUIConfigEntry.CycleEntry(field, category, key, comment,
                     keyword, displayMode.cycleValues());
-        if (mode == EntryMode.BUTTON_GROUP && displayMode != null)
+        if (mode == EntryMode.BUTTON_GROUP && displayMode != null && displayMode.cycleValues().length > 0)
             return new OreUIConfigEntry.ButtonGroupEntry(field, category, key,
                     comment, keyword, displayMode.cycleValues());
-        if (mode == EntryMode.SLIDER)
+        if (mode == EntryMode.SLIDER && isNumericType(type)
+                && Double.isFinite(min) && Double.isFinite(max) && min < max)
             return new OreUIConfigEntry.SliderEntry(field, category, key, comment, keyword, min, max);
 
         if (type == boolean.class || type == Boolean.class)

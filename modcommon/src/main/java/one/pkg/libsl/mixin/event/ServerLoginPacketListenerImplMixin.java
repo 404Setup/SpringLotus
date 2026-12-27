@@ -70,13 +70,16 @@ public class ServerLoginPacketListenerImplMixin {
                     value = "INVOKE",
                     target = "Lnet/minecraft/server/network/ServerLoginPacketListenerImpl;startClientVerification(Lcom/mojang/authlib/GameProfile;)V",
                     ordinal = 1
-            )
+            ),
+            cancellable = true
     )
     private void springLotus$handleHello(
             CallbackInfo ci,
             @Local(name = "singleplayerProfile") GameProfile singleplayerProfile
     ) {
-        springLotus$runEvent(singleplayerProfile);
+        if (!springLotus$runEvent(singleplayerProfile)) {
+            ci.cancel();
+        }
     }
 
     @Inject(
@@ -101,7 +104,9 @@ public class ServerLoginPacketListenerImplMixin {
                     if (!connection.isConnected()) {
                         return;
                     }
-                    springLotus$runEvent(profile);
+                    if (!springLotus$runEvent(profile)) {
+                        return;
+                    }
 
                     LOGGER.info("UUID of player {} is {}", profile.name(), profile.id());
                     serverActivityMonitor.reportLoginActivity();
@@ -116,7 +121,7 @@ public class ServerLoginPacketListenerImplMixin {
             } catch (AuthenticationUnavailableException authenticationunavailableexception) {
                 if (server.isSingleplayer()) {
                     LOGGER.warn("Authentication servers are down but will let them in anyway!");
-                    startClientVerification(UUIDUtil.createOfflineProfile(digest));
+                    startClientVerification(UUIDUtil.createOfflineProfile(name));
                 } else {
                     disconnect(Component.translatable("multiplayer.disconnect.authservers_down"));
                     LOGGER.error("Couldn't verify username because servers are unavailable");
@@ -142,14 +147,15 @@ public class ServerLoginPacketListenerImplMixin {
     }
 
     @Unique
-    void springLotus$runEvent(GameProfile profile) {
-        if (ServerPlayerEvents.PRE_JOIN.canSkip()) return;
+    private boolean springLotus$runEvent(GameProfile profile) {
+        if (ServerPlayerEvents.PRE_JOIN.canSkip()) return true;
 
-        InetAddress address = ((InetSocketAddress) this.connection.getRemoteAddress()).getAddress();
+        SocketAddress remote = this.connection.getRemoteAddress();
+        InetAddress address = remote instanceof InetSocketAddress inet ? inet.getAddress() : null;
 
-        InetAddress rawAddress = ((InetSocketAddress)
-                ((ConnectionAccess) this.connection).getChannel()
-                        .remoteAddress()).getAddress();
+        var channel = ((ConnectionAccess) this.connection).getChannel();
+        SocketAddress rawRemote = channel != null ? channel.remoteAddress() : null;
+        InetAddress rawAddress = rawRemote instanceof InetSocketAddress inet ? inet.getAddress() : null;
 
         Component result = ServerPlayerEvents.PRE_JOIN.invoker().onPreJoin(
                 address, rawAddress, profile
@@ -157,6 +163,8 @@ public class ServerLoginPacketListenerImplMixin {
 
         if (result != null) {
             this.disconnect(result);
+            return false;
         }
+        return true;
     }
 }

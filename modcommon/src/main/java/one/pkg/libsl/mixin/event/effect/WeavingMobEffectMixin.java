@@ -66,9 +66,9 @@ public class WeavingMobEffectMixin {
             }
         }
 
-        if (BlockBreakEvents.ENTITY_UPDATE.canSkip()) return;
+        boolean skip = BlockBreakEvents.ENTITY_UPDATE.canSkip();
         for (BlockPos blockPos : positionsToTransform) {
-            if (BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(entity, level, pos,
+            if (skip || BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(entity, level, blockPos,
                     Blocks.COBWEB.defaultBlockState())) {
                 level.setBlock(blockPos, Blocks.COBWEB.defaultBlockState(), 3);
                 level.levelEvent(3018, blockPos, 0);

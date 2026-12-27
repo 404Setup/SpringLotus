@@ -11,7 +11,9 @@
 package one.pkg.libsl.api.ui.seeui;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.TextAlignment;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.CycleButton;
@@ -19,9 +21,15 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import org.jspecify.annotations.NonNull;
 
 import java.lang.reflect.Field;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -51,6 +59,134 @@ public abstract class ConfigEntry {
         this.comment = comment;
         this.keyword = keyword;
         this.field.setAccessible(true);
+    }
+
+    static String extractOptionKey(String option) {
+        int sep = option.indexOf(':');
+        return sep >= 0 ? option.substring(0, sep) : option;
+    }
+
+    static void saveOptionValue(Field field, String value) throws IllegalAccessException, NumberFormatException {
+        Class<?> type = field.getType();
+        if (type == String.class) {
+            field.set(null, value);
+        } else if (type.isEnum()) {
+            try {
+                @SuppressWarnings({"unchecked", "rawtypes"})
+                Object enumVal = Enum.valueOf((Class) type, value);
+                field.set(null, enumVal);
+            } catch (IllegalArgumentException ex) {
+                for (Object enumConstant : type.getEnumConstants()) {
+                    if (enumConstant.toString().equals(value)) {
+                        field.set(null, enumConstant);
+                        break;
+                    }
+                }
+            }
+        } else if (type == int.class || type == Integer.class) {
+            int val = Integer.parseInt(value);
+            if (type == int.class) field.setInt(null, val);
+            else field.set(null, val);
+        } else if (type == long.class || type == Long.class) {
+            long val = Long.parseLong(value);
+            if (type == long.class) field.setLong(null, val);
+            else field.set(null, val);
+        } else if (type == double.class || type == Double.class) {
+            double val = Double.parseDouble(value);
+            if (!Double.isFinite(val)) return;
+            if (type == double.class) field.setDouble(null, val);
+            else field.set(null, val);
+        } else if (type == float.class || type == Float.class) {
+            float val = Float.parseFloat(value);
+            if (!Float.isFinite(val)) return;
+            if (type == float.class) field.setFloat(null, val);
+            else field.set(null, val);
+        } else if (type == boolean.class || type == Boolean.class) {
+            if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
+                boolean val = Boolean.parseBoolean(value);
+                if (type == boolean.class) field.setBoolean(null, val);
+                else field.set(null, val);
+            }
+        }
+    }
+
+    static double clampSliderInitial(double rawValue, double min, double max) {
+        if (!Double.isFinite(min) || !Double.isFinite(max) || max <= min) {
+            return Double.isFinite(min) ? min : 0.0;
+        }
+        if (!Double.isFinite(rawValue)) {
+            return min;
+        }
+        return Math.clamp(rawValue, min, max);
+    }
+
+    static double sliderRatio(double actualValue, double min, double max) {
+        if (!Double.isFinite(min) || !Double.isFinite(max) || max <= min) {
+            return 0.0;
+        }
+        return Math.clamp((actualValue - min) / (max - min), 0.0, 1.0);
+    }
+
+    static double roundSliderDouble(double newValue) {
+        if (!Double.isFinite(newValue)) {
+            return 0.0;
+        }
+        return BigDecimal.valueOf(newValue).setScale(8, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    static void saveSliderValue(Field field, double actualValue) throws IllegalAccessException {
+        Class<?> type = field.getType();
+        if (type == int.class) field.setInt(null, (int) actualValue);
+        else if (type == Integer.class) field.set(null, (int) actualValue);
+        else if (type == long.class) field.setLong(null, (long) actualValue);
+        else if (type == Long.class) field.set(null, (long) actualValue);
+        else if (type == double.class) field.setDouble(null, actualValue);
+        else if (type == Double.class) field.set(null, actualValue);
+        else if (type == float.class) field.setFloat(null, (float) actualValue);
+        else if (type == Float.class) field.set(null, (float) actualValue);
+    }
+
+    private static EditBox createLabeledEditBox(int x, int y, int width, int height, Component label) {
+        Font font = Minecraft.getInstance().font;
+        return new EditBox(font, x, y, width, height, label) {
+            private final int labelWidth = font.width(getMessage());
+            private final Component activeLabel = getMessage().copy().withStyle(Style.EMPTY.withColor(0xFFFFFFFF));
+            private final Component inactiveLabel = getMessage().copy().withStyle(Style.EMPTY.withColor(0xFF48494A));
+
+            @Override
+            public void extractWidgetRenderState(@NonNull GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+                int x = getX();
+                int y = getY();
+                int width = getWidth();
+                int height = getHeight();
+                if (width <= 0 || height <= 0) return;
+
+                int padding = 4;
+                int maxLabelWidth = Math.max(0, width / 2);
+                int drawnLabelWidth = Math.min(labelWidth, maxLabelWidth);
+                int boxWidth = Math.min(width, Math.max(10, width - drawnLabelWidth - padding));
+                int boxX = Math.min(x + drawnLabelWidth + padding, x + width - boxWidth);
+                int availableLabelWidth = Math.max(0, boxX - x - padding);
+
+                if (availableLabelWidth > 0) {
+                    Component drawnLabel = labelWidth > availableLabelWidth
+                            ? Component.literal(font.plainSubstrByWidth(getMessage().getString(), availableLabelWidth))
+                                    .withStyle(Style.EMPTY.withColor(active ? 0xFFFFFFFF : 0xFF48494A))
+                            : (active ? activeLabel : inactiveLabel);
+                    extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
+                            .accept(TextAlignment.LEFT, x, y + (height - 8) / 2, drawnLabel);
+                }
+
+                this.setX(boxX);
+                this.setWidth(boxWidth);
+                try {
+                    super.extractWidgetRenderState(extractor, mouseX, mouseY, partialTick);
+                } finally {
+                    this.setX(x);
+                    this.setWidth(width);
+                }
+            }
+        };
     }
 
     /**
@@ -178,34 +314,7 @@ public abstract class ConfigEntry {
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
-            EditBox editBox = new EditBox(Minecraft.getInstance().font, x, y, width, height, getLabel()) {
-                private final int labelWidth = Minecraft.getInstance().font.width(getMessage());
-                private final Component activeLabel = getMessage().copy().withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xFFFFFFFF));
-                private final Component inactiveLabel = getMessage().copy().withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xFF48494A));
-
-                @Override
-                public void extractWidgetRenderState(net.minecraft.client.gui.GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-                    int x = getX();
-                    int y = getY();
-                    int width = getWidth();
-                    int height = getHeight();
-
-
-                    int padding = 4;
-
-                    extractor.textRendererForWidget(this, net.minecraft.client.gui.GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                            .accept(net.minecraft.client.gui.TextAlignment.LEFT, x, y + (height - 8) / 2, active ? activeLabel : inactiveLabel);
-
-                    int boxX = x + labelWidth + padding;
-                    int boxWidth = Math.max(10, width - labelWidth - padding);
-
-                    this.setX(boxX);
-                    this.setWidth(boxWidth);
-                    super.extractWidgetRenderState(extractor, mouseX, mouseY, partialTick);
-                    this.setX(x);
-                    this.setWidth(width);
-                }
-            };
+            EditBox editBox = createLabeledEditBox(x, y, width, height, getLabel());
             editBox.setValue(String.valueOf(value));
             editBox.setResponder(s -> {
                 if (s.isEmpty() || s.equals("-")) return;
@@ -265,34 +374,7 @@ public abstract class ConfigEntry {
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
-            EditBox editBox = new EditBox(Minecraft.getInstance().font, x, y, width, height, getLabel()) {
-                private final int labelWidth = Minecraft.getInstance().font.width(getMessage());
-                private final Component activeLabel = getMessage().copy().withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xFFFFFFFF));
-                private final Component inactiveLabel = getMessage().copy().withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xFF48494A));
-
-                @Override
-                public void extractWidgetRenderState(net.minecraft.client.gui.GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-                    int x = getX();
-                    int y = getY();
-                    int width = getWidth();
-                    int height = getHeight();
-
-
-                    int padding = 4;
-
-                    extractor.textRendererForWidget(this, net.minecraft.client.gui.GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                            .accept(net.minecraft.client.gui.TextAlignment.LEFT, x, y + (height - 8) / 2, active ? activeLabel : inactiveLabel);
-
-                    int boxX = x + labelWidth + padding;
-                    int boxWidth = Math.max(10, width - labelWidth - padding);
-
-                    this.setX(boxX);
-                    this.setWidth(boxWidth);
-                    super.extractWidgetRenderState(extractor, mouseX, mouseY, partialTick);
-                    this.setX(x);
-                    this.setWidth(width);
-                }
-            };
+            EditBox editBox = createLabeledEditBox(x, y, width, height, getLabel());
             editBox.setValue(String.valueOf(value));
             editBox.setResponder(s -> {
                 if (s.isEmpty() || s.equals("-")) return;
@@ -342,9 +424,12 @@ public abstract class ConfigEntry {
             super(field, category, key, comment, keyword);
             this.min = min;
             this.max = max;
+            boolean isFloat = field.getType() == float.class || field.getType() == Float.class;
             try {
                 Object val = field.get(null);
-                this.value = val instanceof Number ? ((Number) val).doubleValue() : 0.0;
+                this.value = val instanceof Number num
+                        ? (isFloat ? num.floatValue() : num.doubleValue())
+                        : 0.0;
             } catch (IllegalAccessException e) {
                 this.value = 0.0;
             }
@@ -352,39 +437,17 @@ public abstract class ConfigEntry {
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
-            EditBox editBox = new EditBox(Minecraft.getInstance().font, x, y, width, height, getLabel()) {
-                private final int labelWidth = Minecraft.getInstance().font.width(getMessage());
-                private final Component activeLabel = getMessage().copy().withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xFFFFFFFF));
-                private final Component inactiveLabel = getMessage().copy().withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xFF48494A));
-
-                @Override
-                public void extractWidgetRenderState(net.minecraft.client.gui.GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-                    int x = getX();
-                    int y = getY();
-                    int width = getWidth();
-                    int height = getHeight();
-
-
-                    int padding = 4;
-
-                    extractor.textRendererForWidget(this, net.minecraft.client.gui.GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                            .accept(net.minecraft.client.gui.TextAlignment.LEFT, x, y + (height - 8) / 2, active ? activeLabel : inactiveLabel);
-
-                    int boxX = x + labelWidth + padding;
-                    int boxWidth = Math.max(10, width - labelWidth - padding);
-
-                    this.setX(boxX);
-                    this.setWidth(boxWidth);
-                    super.extractWidgetRenderState(extractor, mouseX, mouseY, partialTick);
-                    this.setX(x);
-                    this.setWidth(width);
-                }
-            };
-            editBox.setValue(String.valueOf(value));
+            boolean isFloat = field.getType() == float.class || field.getType() == Float.class;
+            EditBox editBox = createLabeledEditBox(x, y, width, height, getLabel());
+            editBox.setValue(isFloat ? String.valueOf((float) value) : String.valueOf(value));
             editBox.setResponder(s -> {
-                if (s.isEmpty() || s.equals("-") || s.equals(".")) return;
+                if (s.isEmpty() || s.equals("-") || s.equals(".") || s.equals("-.")) return;
+                char last = s.charAt(s.length() - 1);
+                if (last == 'd' || last == 'D' || last == 'f' || last == 'F') return;
                 try {
                     double val = Double.parseDouble(s);
+                    if (!Double.isFinite(val)) return;
+                    if (isFloat && Math.abs(val) > Float.MAX_VALUE) return;
                     if (val >= min && val <= max) {
                         this.value = val;
                         this.save();
@@ -400,6 +463,7 @@ public abstract class ConfigEntry {
             try {
                 if (field.getType() == double.class) field.setDouble(null, value);
                 else if (field.getType() == float.class) field.setFloat(null, (float) value);
+                else if (field.getType() == Float.class) field.set(null, (float) value);
                 else field.set(null, value);
             } catch (IllegalAccessException e) {
                 e.printStackTrace();
@@ -427,32 +491,31 @@ public abstract class ConfigEntry {
         public CycleEntry(Field field, String category, String key, String comment, String keyword, String[] options) {
             super(field, category, key, comment, keyword);
             this.options = options;
+            String defaultOption = options.length == 0 ? "" : extractOptionKey(options[0]);
             try {
                 Object obj = field.get(null);
-                this.value = obj != null ? String.valueOf(obj) : options[0];
+                this.value = obj != null ? String.valueOf(obj) : defaultOption;
             } catch (IllegalAccessException e) {
-                this.value = options[0];
+                this.value = defaultOption;
             }
         }
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
             java.util.List<String> optionKeys = new java.util.ArrayList<>();
-            java.util.List<Component> optionComponents = new java.util.ArrayList<>();
+            Map<String, Component> optionComponents = new LinkedHashMap<>();
             for (String opt : options) {
                 if (opt.contains(":")) {
                     String[] split = opt.split(":", 2);
                     optionKeys.add(split[0]);
-                    optionComponents.add(Component.literal(split[1]));
+                    optionComponents.put(split[0], Component.literal(split[1]));
                 } else {
                     optionKeys.add(opt);
-                    optionComponents.add(Component.literal(opt));
+                    optionComponents.put(opt, Component.literal(opt));
                 }
             }
-            return CycleButton.<String>builder(val -> {
-                        int idx = optionKeys.indexOf(val);
-                        return idx >= 0 ? optionComponents.get(idx) : Component.literal(val);
-                    }, () -> value)
+            return CycleButton.<String>builder(val ->
+                            optionComponents.getOrDefault(val, Component.literal(val)), () -> value)
                     .withValues(optionKeys)
                     .create(x, y, width, height, getLabel(), (_, newValue) -> {
                         this.value = newValue;
@@ -463,27 +526,7 @@ public abstract class ConfigEntry {
         @Override
         public void save() {
             try {
-                Class<?> type = field.getType();
-                if (type == String.class) {
-                    field.set(null, value);
-                } else if (type.isEnum()) {
-                    try {
-                        @SuppressWarnings({"unchecked", "rawtypes"})
-                        Object enumVal = Enum.valueOf((Class) type, value);
-                        field.set(null, enumVal);
-                    } catch (IllegalArgumentException ex) {
-                        for (Object enumConstant : type.getEnumConstants()) {
-                            if (enumConstant.toString().equals(value)) {
-                                field.set(null, enumConstant);
-                                break;
-                            }
-                        }
-                    }
-                } else if (type == int.class || type == Integer.class) {
-                    int val = Integer.parseInt(value);
-                    if (type == int.class) field.setInt(null, val);
-                    else field.set(null, val);
-                }
+                saveOptionValue(field, value);
             } catch (IllegalAccessException | NumberFormatException e) {
                 e.printStackTrace();
             }
@@ -517,16 +560,17 @@ public abstract class ConfigEntry {
             Class<?> type = field.getType();
             this.isInteger = type == int.class || type == Integer.class || type == long.class || type == Long.class;
             try {
-                Number num = (Number) field.get(null);
-                this.actualValue = num.doubleValue();
+                Object raw = field.get(null);
+                double rawVal = raw instanceof Number num ? num.doubleValue() : min;
+                this.actualValue = clampSliderInitial(rawVal, min, max);
             } catch (IllegalAccessException e) {
-                this.actualValue = min;
+                this.actualValue = clampSliderInitial(min, min, max);
             }
         }
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
-            return new AbstractSliderButton(x, y, width, height, getLabel(), (actualValue - min) / (max - min)) {
+            return new AbstractSliderButton(x, y, width, height, getLabel(), sliderRatio(actualValue, min, max)) {
                 {
                     updateMessage();
                 }
@@ -537,20 +581,20 @@ public abstract class ConfigEntry {
                     if (isInteger) {
                         valStr = String.valueOf((long) actualValue);
                     } else {
-                        valStr = TRAILING_ZEROS.matcher(String.format("%.8f", actualValue)).replaceAll("");
+                        valStr = TRAILING_ZEROS.matcher(String.format(Locale.ROOT, "%.8f", actualValue)).replaceAll("");
                     }
                     setMessage(getLabel().copy().append(": ").append(valStr));
                 }
 
                 @Override
                 protected void applyValue() {
+                    if (!Double.isFinite(min) || !Double.isFinite(max) || max <= min) return;
                     double newValue = min + (max - min) * this.value;
                     if (isInteger) {
-                        actualValue = Math.round(newValue);
-                        this.value = (actualValue - min) / (max - min);
+                        actualValue = Math.clamp(Math.round(newValue), min, max);
+                        this.value = sliderRatio(actualValue, min, max);
                     } else {
-                        double factor = 1e8;
-                        actualValue = Math.round(newValue * factor) / factor;
+                        actualValue = Math.clamp(roundSliderDouble(newValue), min, max);
                     }
                     updateMessage();
                     save();
@@ -570,10 +614,7 @@ public abstract class ConfigEntry {
         @Override
         public void save() {
             try {
-                if (field.getType() == int.class) field.setInt(null, (int) actualValue);
-                else if (field.getType() == long.class) field.setLong(null, (long) actualValue);
-                else if (field.getType() == double.class) field.setDouble(null, actualValue);
-                else if (field.getType() == float.class) field.setFloat(null, (float) actualValue);
+                saveSliderValue(field, actualValue);
             } catch (IllegalAccessException e) {
                 e.printStackTrace();
             }

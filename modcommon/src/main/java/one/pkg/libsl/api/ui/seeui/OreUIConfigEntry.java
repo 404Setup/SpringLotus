@@ -290,9 +290,12 @@ public abstract class OreUIConfigEntry {
             super(field, category, key, comment, keyword);
             this.min = min;
             this.max = max;
+            boolean isFloat = field.getType() == float.class || field.getType() == Float.class;
             try {
                 Object val = field.get(null);
-                this.value = val instanceof Number ? ((Number) val).doubleValue() : 0.0;
+                this.value = val instanceof Number num
+                        ? (isFloat ? num.floatValue() : num.doubleValue())
+                        : 0.0;
             } catch (IllegalAccessException e) {
                 this.value = 0.0;
             }
@@ -300,13 +303,18 @@ public abstract class OreUIConfigEntry {
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
+            boolean isFloat = field.getType() == float.class || field.getType() == Float.class;
             OreUITextField editBox = OreUITextField.builder(Minecraft.getInstance().font, Component.empty())
                     .pos(x, y).size(width, height).build();
-            editBox.setValue(String.valueOf(value));
+            editBox.setValue(isFloat ? String.valueOf((float) value) : String.valueOf(value));
             editBox.setResponder(s -> {
-                if (s.isEmpty() || s.equals("-") || s.equals(".")) return;
+                if (s.isEmpty() || s.equals("-") || s.equals(".") || s.equals("-.")) return;
+                char last = s.charAt(s.length() - 1);
+                if (last == 'd' || last == 'D' || last == 'f' || last == 'F') return;
                 try {
                     double val = Double.parseDouble(s);
+                    if (!Double.isFinite(val)) return;
+                    if (isFloat && Math.abs(val) > Float.MAX_VALUE) return;
                     if (val >= min && val <= max) {
                         this.value = val;
                         this.save();
@@ -322,6 +330,7 @@ public abstract class OreUIConfigEntry {
             try {
                 if (field.getType() == double.class) field.setDouble(null, value);
                 else if (field.getType() == float.class) field.setFloat(null, (float) value);
+                else if (field.getType() == Float.class) field.set(null, (float) value);
                 else field.set(null, value);
             } catch (IllegalAccessException e) {
                 e.printStackTrace();
@@ -350,11 +359,12 @@ public abstract class OreUIConfigEntry {
                           String keyword, String[] options) {
             super(field, category, key, comment, keyword);
             this.options = options;
+            String defaultOption = options.length == 0 ? "" : ConfigEntry.extractOptionKey(options[0]);
             try {
                 Object obj = field.get(null);
-                this.value = obj != null ? String.valueOf(obj) : options[0];
+                this.value = obj != null ? String.valueOf(obj) : defaultOption;
             } catch (IllegalAccessException e) {
-                this.value = options[0];
+                this.value = defaultOption;
             }
         }
 
@@ -379,7 +389,7 @@ public abstract class OreUIConfigEntry {
                         this.save();
                     }).build();
             if (initialIndex != -1) {
-                dropdown.setSelectedIndex(initialIndex);
+                dropdown.setSelectedIndex(initialIndex, false);
             }
             return dropdown;
         }
@@ -387,27 +397,7 @@ public abstract class OreUIConfigEntry {
         @Override
         public void save() {
             try {
-                Class<?> type = field.getType();
-                if (type == String.class) {
-                    field.set(null, value);
-                } else if (type.isEnum()) {
-                    try {
-                        @SuppressWarnings({"unchecked", "rawtypes"})
-                        Object enumVal = Enum.valueOf((Class) type, value);
-                        field.set(null, enumVal);
-                    } catch (IllegalArgumentException ex) {
-                        for (Object enumConstant : type.getEnumConstants()) {
-                            if (enumConstant.toString().equals(value)) {
-                                field.set(null, enumConstant);
-                                break;
-                            }
-                        }
-                    }
-                } else if (type == int.class || type == Integer.class) {
-                    int val = Integer.parseInt(value);
-                    if (type == int.class) field.setInt(null, val);
-                    else field.set(null, val);
-                }
+                ConfigEntry.saveOptionValue(field, value);
             } catch (IllegalAccessException | NumberFormatException e) {
                 e.printStackTrace();
             }
@@ -443,17 +433,18 @@ public abstract class OreUIConfigEntry {
             this.isInteger = type == int.class || type == Integer.class ||
                     type == long.class || type == Long.class;
             try {
-                Number num = (Number) field.get(null);
-                this.actualValue = num.doubleValue();
+                Object raw = field.get(null);
+                double rawVal = raw instanceof Number num ? num.doubleValue() : min;
+                this.actualValue = ConfigEntry.clampSliderInitial(rawVal, min, max);
             } catch (IllegalAccessException e) {
-                this.actualValue = min;
+                this.actualValue = ConfigEntry.clampSliderInitial(min, min, max);
             }
         }
 
         @Override
         public AbstractWidget createWidget(int x, int y, int width, int height) {
             return new OreUISlider(x, y, width, height, Component.empty(),
-                    (actualValue - min) / (max - min)) {
+                    ConfigEntry.sliderRatio(actualValue, min, max)) {
                 {
                     updateMessage();
                 }
@@ -464,20 +455,20 @@ public abstract class OreUIConfigEntry {
                     if (isInteger) {
                         valStr = String.valueOf((long) actualValue);
                     } else {
-                        valStr = TRAILING_ZEROS.matcher(String.format("%.8f", actualValue)).replaceAll("");
+                        valStr = TRAILING_ZEROS.matcher(String.format(java.util.Locale.ROOT, "%.8f", actualValue)).replaceAll("");
                     }
                     setMessage(Component.literal(valStr));
                 }
 
                 @Override
                 protected void applyValue() {
+                    if (!Double.isFinite(min) || !Double.isFinite(max) || max <= min) return;
                     double newValue = min + (max - min) * this.value;
                     if (isInteger) {
-                        actualValue = Math.round(newValue);
-                        this.value = (actualValue - min) / (max - min);
+                        actualValue = Math.clamp(Math.round(newValue), min, max);
+                        this.value = ConfigEntry.sliderRatio(actualValue, min, max);
                     } else {
-                        double factor = 1e8;
-                        actualValue = Math.round(newValue * factor) / factor;
+                        actualValue = Math.clamp(ConfigEntry.roundSliderDouble(newValue), min, max);
                     }
                     updateMessage();
                     save();
@@ -488,10 +479,7 @@ public abstract class OreUIConfigEntry {
         @Override
         public void save() {
             try {
-                if (field.getType() == int.class) field.setInt(null, (int) actualValue);
-                else if (field.getType() == long.class) field.setLong(null, (long) actualValue);
-                else if (field.getType() == double.class) field.setDouble(null, actualValue);
-                else if (field.getType() == float.class) field.setFloat(null, (float) actualValue);
+                ConfigEntry.saveSliderValue(field, actualValue);
             } catch (IllegalAccessException e) {
                 e.printStackTrace();
             }
@@ -519,11 +507,12 @@ public abstract class OreUIConfigEntry {
                                 String keyword, String[] options) {
             super(field, category, key, comment, keyword);
             this.options = options;
+            String defaultOption = options.length == 0 ? "" : ConfigEntry.extractOptionKey(options[0]);
             try {
                 Object obj = field.get(null);
-                this.value = obj != null ? String.valueOf(obj) : options[0];
+                this.value = obj != null ? String.valueOf(obj) : defaultOption;
             } catch (IllegalAccessException e) {
-                this.value = options[0];
+                this.value = defaultOption;
             }
         }
 
@@ -543,7 +532,7 @@ public abstract class OreUIConfigEntry {
             }
             int initialIndex = optionKeys.indexOf(value);
             return OreUIButtonGroup.builder().pos(x, y).size(width, height)
-                    .options(optionComponents).selectedIndex(initialIndex == -1 ? 0 : initialIndex)
+                    .options(optionComponents).selectedIndex(initialIndex)
                     .onSelect(idx -> {
                         this.value = optionKeys.get(idx);
                         this.save();
@@ -553,27 +542,7 @@ public abstract class OreUIConfigEntry {
         @Override
         public void save() {
             try {
-                Class<?> type = field.getType();
-                if (type == String.class) {
-                    field.set(null, value);
-                } else if (type.isEnum()) {
-                    try {
-                        @SuppressWarnings({"unchecked", "rawtypes"})
-                        Object enumVal = Enum.valueOf((Class) type, value);
-                        field.set(null, enumVal);
-                    } catch (IllegalArgumentException ex) {
-                        for (Object enumConstant : type.getEnumConstants()) {
-                            if (enumConstant.toString().equals(value)) {
-                                field.set(null, enumConstant);
-                                break;
-                            }
-                        }
-                    }
-                } else if (type == int.class || type == Integer.class) {
-                    int val = Integer.parseInt(value);
-                    if (type == int.class) field.setInt(null, val);
-                    else field.set(null, val);
-                }
+                ConfigEntry.saveOptionValue(field, value);
             } catch (IllegalAccessException | NumberFormatException e) {
                 e.printStackTrace();
             }

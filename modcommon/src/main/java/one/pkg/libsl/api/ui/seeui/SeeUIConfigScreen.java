@@ -33,6 +33,7 @@ public class SeeUIConfigScreen extends OptionsSubScreen {
     private final Class<?> configClass;
     private final Runnable onSaved;
     private final String keyword;
+    private boolean saved;
 
     /**
      * Creates a new configuration screen.
@@ -59,6 +60,13 @@ public class SeeUIConfigScreen extends OptionsSubScreen {
         return ann != null ? ann.value() : "gui.kreno";
     }
 
+    private void runOnSaved() {
+        if (!saved && onSaved != null) {
+            saved = true;
+            onSaved.run();
+        }
+    }
+
     @Override
     protected void addOptions() {
         if (this.list == null) return;
@@ -68,9 +76,15 @@ public class SeeUIConfigScreen extends OptionsSubScreen {
     @Override
     protected void addFooter() {
         this.layout.addToFooter(Button.builder(CommonComponents.GUI_DONE, (_) -> {
-            if (onSaved != null) onSaved.run();
+            runOnSaved();
             this.minecraft.gui.setScreen(this.lastScreen);
         }).width(200).build());
+    }
+
+    @Override
+    public void onClose() {
+        runOnSaved();
+        this.minecraft.gui.setScreen(this.lastScreen);
     }
 
     /**
@@ -116,6 +130,13 @@ public class SeeUIConfigScreen extends OptionsSubScreen {
         return widget;
     }
 
+    private static boolean isNumericType(Class<?> type) {
+        return type == int.class || type == Integer.class
+                || type == long.class || type == Long.class
+                || type == double.class || type == Double.class
+                || type == float.class || type == Float.class;
+    }
+
     /**
      * Creates a configuration entry based on field type and annotations.
      *
@@ -131,9 +152,11 @@ public class SeeUIConfigScreen extends OptionsSubScreen {
      */
     private ConfigEntry createEntry(Field field, String category, String key, String comment, double min, double max, EntryMode mode, DisplayMode displayMode) {
         Class<?> type = field.getType();
-        if ((mode == EntryMode.CYCLE || mode == EntryMode.BUTTON_GROUP) && displayMode != null)
+        if ((mode == EntryMode.CYCLE || mode == EntryMode.BUTTON_GROUP) && displayMode != null
+                && displayMode.cycleValues().length > 0)
             return new ConfigEntry.CycleEntry(field, category, key, comment, keyword, displayMode.cycleValues());
-        if (mode == EntryMode.SLIDER)
+        if (mode == EntryMode.SLIDER && isNumericType(type)
+                && Double.isFinite(min) && Double.isFinite(max) && min < max)
             return new ConfigEntry.SliderEntry(field, category, key, comment, keyword, min, max);
 
         if (type == boolean.class || type == Boolean.class)

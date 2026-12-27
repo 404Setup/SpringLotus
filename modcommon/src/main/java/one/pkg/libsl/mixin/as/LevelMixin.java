@@ -38,14 +38,14 @@ import org.spongepowered.asm.mixin.Unique;
 
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 @Mixin(Level.class)
 public abstract class LevelMixin implements AsLevel, LevelAccessor {
     @Unique
-    private static final Map<ResourceKey<Level>, String> WORLD_NAME_CACHE = new WeakHashMap<>();
+    private static final Map<ResourceKey<Level>, String> WORLD_NAME_CACHE = new ConcurrentHashMap<>();
 
     private LevelMixin() {
     }
@@ -90,8 +90,10 @@ public abstract class LevelMixin implements AsLevel, LevelAccessor {
 
     @Override
     public CompletableFuture<Boolean> isChunkLoaded(long pos) {
+        if (!(this.getChunkSource() instanceof ServerChunkCache serverChunkCache)) {
+            return CompletableFuture.completedFuture(false);
+        }
         ChunkPos chunkPos = ChunkPos.unpack(pos);
-        ServerChunkCache serverChunkCache = (ServerChunkCache) this.getChunkSource();
         AsChunkMap map = (AsChunkMap) serverChunkCache.chunkMap;
         ChunkHolder holder = map.getVisibleChunk(chunkPos);
         if (holder != null && holder.getLatestStatus() == ChunkStatus.FULL) {

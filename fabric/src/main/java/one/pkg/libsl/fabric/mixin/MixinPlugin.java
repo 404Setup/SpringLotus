@@ -10,7 +10,7 @@
 
 package one.pkg.libsl.fabric.mixin;
 
-import one.pkg.libsl.api.loader.JavaLoader;
+import net.fabricmc.loader.api.FabricLoader;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.tree.ClassNode;
@@ -42,7 +42,7 @@ public class MixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public String getRefMapperConfig() {
-        return "";
+        return null;
     }
 
     @Override
@@ -52,19 +52,19 @@ public class MixinPlugin implements IMixinConfigPlugin {
 
         if (enabled) {
             Compatibility compatibility = Compatibility.find(mixinClassName);
-            if (compatibility != null && JavaLoader.INSTANCE.loaded(compatibility.modId)) {
+            if (compatibility != null && FabricLoader.getInstance().isModLoaded(compatibility.modId)) {
                 if (compatibility.type == CompatibilityType.DISABLE || compatibility.type == CompatibilityType.ChangeMixinTarget) {
                     enabled = false;
                 }
             } else {
                 Compatibility alternative = Compatibility.findAlternative(mixinClassName);
                 if (alternative != null) {
-                    enabled = JavaLoader.INSTANCE.loaded(alternative.modId);
+                    enabled = FabricLoader.getInstance().isModLoaded(alternative.modId);
                 }
             }
         }
 
-        logger.info("Mixin {} {}", mixinClassName, enabled ? "enabled" : "disabled");
+        logger.debug("Mixin {} {}", mixinClassName, enabled ? "enabled" : "disabled");
         return enabled;
     }
 

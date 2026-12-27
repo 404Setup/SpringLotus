@@ -47,12 +47,12 @@ public class OreUIButtonGroup extends AbstractWidget {
     protected OreUIButtonGroup(int x, int y, int width, int height, List<Component> options,
                                int selectedIndex, Consumer<Integer> onSelect) {
         super(x, y, width, height, Component.empty());
-        this.options = options;
-        this.cachedOptions = new ArrayList<>(options.size());
-        for (Component opt : options) {
+        this.options = options == null ? List.of() : List.copyOf(options);
+        this.cachedOptions = new ArrayList<>(this.options.size());
+        for (Component opt : this.options) {
             this.cachedOptions.add(opt.copy().withStyle(Style.EMPTY.withColor(0xFFFFFFFF).withBold(false)));
         }
-        this.selectedIndex = selectedIndex;
+        this.selectedIndex = this.options.isEmpty() ? -1 : Math.clamp(selectedIndex, -1, this.options.size() - 1);
         this.onSelect = onSelect;
     }
 
@@ -65,44 +65,74 @@ public class OreUIButtonGroup extends AbstractWidget {
         return new Builder();
     }
 
+    private int segmentStart(int index) {
+        int count = options.size();
+        int baseWidth = width / count;
+        int remainder = width % count;
+        return getX() + index * baseWidth + Math.min(index, remainder);
+    }
+
+    private int segmentWidth(int index) {
+        int count = options.size();
+        int baseWidth = width / count;
+        int remainder = width % count;
+        return baseWidth + (index < remainder ? 1 : 0);
+    }
+
     @Override
     public void extractWidgetRenderState(@NonNull GuiGraphicsExtractor extractor, int mouseX, int mouseY,
                                          float partialTick) {
-        int btnWidth = width / Math.max(1, options.size());
+        if (options.isEmpty() || width <= 0 || height <= 0) return;
+        boolean disabled = !active;
+        var textCollector = extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE);
         for (int i = 0; i < options.size(); i++) {
-            int btnX = getX() + i * btnWidth;
+            int btnX = segmentStart(i);
+            int btnWidth = segmentWidth(i);
             boolean isSelected = i == selectedIndex;
-            boolean isHovered = mouseX >= btnX &&
+            boolean isHovered = !disabled && mouseX >= btnX &&
                     mouseX < btnX + btnWidth && mouseY >= getY() && mouseY < getY() + height;
 
-            int bgColor = isSelected ? 0xFF3C8527 : (isHovered ? 0xFFB1B2B5 : 0xFFD0D1D4);
-            int borderColor = 0xFF1E1E1F;
+            int bgColor = disabled ? (isSelected ? 0xFF8C8D90 : 0xFFD0D1D4)
+                    : (isSelected ? 0xFF3C8527 : (isHovered ? 0xFFB1B2B5 : 0xFFD0D1D4));
+            int borderColor = disabled ? 0xFF8C8D90 : 0xFF1E1E1F;
 
             extractor.fill(btnX, getY(), btnX + btnWidth, getY() + height, borderColor);
-            extractor.fill(btnX + 1, getY() + 1, btnX + btnWidth - 1, getY() + height - 1, bgColor);
+            if (btnWidth > 2 && height > 2) {
+                extractor.fill(btnX + 1, getY() + 1, btnX + btnWidth - 1, getY() + height - 1, bgColor);
+            }
 
-            extractor.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                    .accept(
-                            TextAlignment.CENTER,
-                            btnX + btnWidth / 2,
-                            getY() + (height - 8) / 2,
-                            cachedOptions.get(i)
-                    );
+            textCollector.accept(
+                    TextAlignment.CENTER,
+                    btnX + btnWidth / 2,
+                    getY() + (height - 8) / 2,
+                    cachedOptions.get(i)
+            );
         }
     }
 
     @Override
     public boolean mouseClicked(@NonNull MouseButtonEvent event, boolean isDouble) {
-        if (!this.active) return false;
-        int btnWidth = width / Math.max(1, options.size());
-        int clickedIndex = ((int) event.x() - getX()) / btnWidth;
-        if (clickedIndex >= 0 && clickedIndex < options.size() && clickedIndex != selectedIndex) {
-            selectedIndex = clickedIndex;
-            if (onSelect != null) onSelect.accept(selectedIndex);
-            this.playDownSound(Minecraft.getInstance().getSoundManager());
-            return true;
+        if (!this.active || !this.visible || !this.isValidClickButton(event.button()) || options.isEmpty()) {
+            return false;
         }
-        return super.mouseClicked(event, isDouble);
+        double mouseX = event.x();
+        double mouseY = event.y();
+        if (!this.isMouseOver(mouseX, mouseY)) {
+            return false;
+        }
+        for (int i = 0; i < options.size(); i++) {
+            int btnX = segmentStart(i);
+            int btnWidth = segmentWidth(i);
+            if (mouseX >= btnX && mouseX < btnX + btnWidth) {
+                if (i != selectedIndex) {
+                    selectedIndex = i;
+                    if (onSelect != null) onSelect.accept(selectedIndex);
+                    this.playDownSound(Minecraft.getInstance().getSoundManager());
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -114,7 +144,7 @@ public class OreUIButtonGroup extends AbstractWidget {
      */
     public static class Builder {
         private int x, y, width = 150, height = 24;
-        private List<Component> options;
+        private List<Component> options = new ArrayList<>();
         private int selectedIndex = 0;
         private Consumer<Integer> onSelect;
 

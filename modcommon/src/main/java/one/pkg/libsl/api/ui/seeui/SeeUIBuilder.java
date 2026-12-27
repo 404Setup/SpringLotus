@@ -80,6 +80,7 @@ public class SeeUIBuilder {
      * @return The created screen.
      */
     public Screen build() {
+        java.util.Objects.requireNonNull(clazz, "Config class must not be null");
         if (useOreUI) {
             return new OreUIConfigScreen(clazz, lastScreen, onSaved);
         }

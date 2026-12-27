@@ -19,18 +19,11 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import one.pkg.libsl.api.event.block.BlockBreakEvents;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(WitherBoss.class)
 public class WitherBossMixin {
-    @Shadow
-    @Deprecated
-    public static boolean canDestroy(BlockState state) {
-        throw new UnsupportedOperationException("Implemented via mixin");
-    }
-
     @Redirect(
             method = "customServerAiStep",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/state/BlockState;canEntityDestroy(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/Entity;)Z")
@@ -38,8 +31,10 @@ public class WitherBossMixin {
     private boolean springlotus$redirectCanEntityDestroy(BlockState instance, BlockGetter blockGetter,
                                                          BlockPos pos, Entity entity,
                                                          @Local(argsOnly = true) ServerLevel level) {
-        if (instance.canEntityDestroy(blockGetter, pos, entity))
-            return BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(entity, level, pos, instance);
+        if (instance.canEntityDestroy(blockGetter, pos, entity)) {
+            return BlockBreakEvents.ENTITY_UPDATE.canSkip() ||
+                    BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(entity, level, pos, instance);
+        }
         return false;
     }
 }

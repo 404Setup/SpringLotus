@@ -11,9 +11,11 @@
 package one.pkg.libsl.mixin.event;
 
 import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.PortalProcessor;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EndGatewayBlock;
@@ -28,10 +30,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.w3c.dom.Entity;
 
 @Mixin(ServerPlayer.class)
-public abstract class ServerPlayerMixin implements Entity {
+public abstract class ServerPlayerMixin {
     @Shadow
     private String language;
 
@@ -40,13 +41,17 @@ public abstract class ServerPlayerMixin implements Entity {
 
     @Inject(method = "updateOptions", at = @At("HEAD"))
     private void libsl$updateOptions(ClientInformation information, CallbackInfo ci) {
-        ServerPlayerEvents.CLIENT_OPTIONS_CHANGED.invoker().onClientOptionsChanged(
-                (ServerPlayer) (Object) this,
-                information
-        );
-        if ((this.language == null || !this.language.equals(information.language())))
+        if (!ServerPlayerEvents.CLIENT_OPTIONS_CHANGED.canSkip()) {
+            ServerPlayerEvents.CLIENT_OPTIONS_CHANGED.invoker().onClientOptionsChanged(
+                    (ServerPlayer) (Object) this,
+                    information
+            );
+        }
+        if (!ServerPlayerEvents.LANG_CHANGED.canSkip()
+                && (this.language == null || !this.language.equals(information.language()))) {
             ServerPlayerEvents.LANG_CHANGED.invoker().onLangChanged((ServerPlayer) (Object) this,
                     information.language());
+        }
     }
 
     @Inject(
@@ -64,19 +69,30 @@ public abstract class ServerPlayerMixin implements Entity {
     ) {
         ServerPlayer player = (ServerPlayer) (Object) this;
         AsEntity asPlayerEntity = (AsEntity) player;
-        Vec3d pos = asPlayerEntity.getPos();
+        PortalProcessor portalProcessor = asPlayerEntity.getPortalProcessor();
+        TheEndGatewayBlockEntity gateway = null;
+        if (portalProcessor != null && portalProcessor.isSamePortal((EndGatewayBlock) Blocks.END_GATEWAY)) {
+            BlockPos entryPos = portalProcessor.getEntryPosition();
+            if (entryPos != null && level().getBlockEntity(entryPos) instanceof TheEndGatewayBlockEntity blockEntity) {
+                gateway = blockEntity;
+            }
+        }
 
+        if (gateway != null) {
+            if (ServerPlayerEvents.END_GATEWAY.canSkip()) return;
+        } else if (ServerPlayerEvents.TELEPORT.canSkip()) {
+            return;
+        }
+
+        Vec3d pos = asPlayerEntity.getPos();
         PositionMoveRotation absolutePosition = PositionMoveRotation.calculateAbsolute(
                 PositionMoveRotation.of(player), PositionMoveRotation.of(transition), transition.relatives());
         Vec3d newPos = new Vec3d(absolutePosition.position(), newLevel,
                 absolutePosition.yRot(), absolutePosition.xRot());
 
-        boolean result = (asPlayerEntity.getPortalProcessor() != null &&
-                asPlayerEntity.getPortalProcessor().isSamePortal(((EndGatewayBlock) Blocks.END_GATEWAY)) &&
-                level().getBlockEntity(asPlayerEntity.getPortalProcessor().getEntryPosition())
-                        instanceof TheEndGatewayBlockEntity blockEntity) ?
-                ServerPlayerEvents.END_GATEWAY.invoker().onEndGatewayTeleport(player, pos, newPos, blockEntity) :
-                ServerPlayerEvents.TELEPORT.invoker().onTeleport(player, pos, newPos);
+        boolean result = gateway != null
+                ? ServerPlayerEvents.END_GATEWAY.invoker().onEndGatewayTeleport(player, pos, newPos, gateway)
+                : ServerPlayerEvents.TELEPORT.invoker().onTeleport(player, pos, newPos);
 
         if (!result)
             cir.setReturnValue(null);

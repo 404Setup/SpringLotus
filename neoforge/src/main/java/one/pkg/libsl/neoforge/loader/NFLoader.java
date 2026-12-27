@@ -71,7 +71,7 @@ public class NFLoader extends one.pkg.libsl.api.loader.CLoader implements ILoade
     @Override
     public Mod mod(@NotNull String modid) {
         var m = FMLLoader.getCurrent().getLoadingModList().getModFileById(modid);
-        return m == null ? null : new NFMod(m);
+        return m == null ? null : new NFMod(m, modid);
     }
 
     @Override

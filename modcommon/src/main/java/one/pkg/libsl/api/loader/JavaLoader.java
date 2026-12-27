@@ -34,7 +34,7 @@ public class JavaLoader {
      * @throws NullPointerException if the service fails to load
      */
     private static <T> T load(Class<T> clazz) {
-        return ServiceLoader.load(clazz)
+        return ServiceLoader.load(clazz, clazz.getClassLoader())
                 .findFirst()
                 .orElseThrow(() -> new NullPointerException("Failed to load service for " + clazz.getName()));
     }

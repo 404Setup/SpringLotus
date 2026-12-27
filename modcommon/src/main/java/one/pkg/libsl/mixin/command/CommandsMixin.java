@@ -30,6 +30,8 @@ public class CommandsMixin {
 
     @Inject(at = @At(value = "INVOKE", target = "Lcom/mojang/brigadier/CommandDispatcher;setConsumer(Lcom/mojang/brigadier/ResultConsumer;)V"), method = "<init>")
     private void libsl_addCommands(Commands.CommandSelection commandSelection, CommandBuildContext context, CallbackInfo ci) {
-        CommandRegistrationEvent.EVENT.invoker().register(this.dispatcher, context, commandSelection);
+        if (!CommandRegistrationEvent.EVENT.canSkip()) {
+            CommandRegistrationEvent.EVENT.invoker().register(this.dispatcher, context, commandSelection);
+        }
     }
 }

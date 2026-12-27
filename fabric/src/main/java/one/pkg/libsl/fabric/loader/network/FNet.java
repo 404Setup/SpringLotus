@@ -19,16 +19,30 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import one.pkg.libsl.api.loader.JavaLoader;
 import one.pkg.libsl.api.network.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 public class FNet implements INet {
-    private final ICNet net = new FCNet();
+    private static final class ClientNetHolder {
+        private static final ICNet INSTANCE = new FCNet();
+    }
+
+    private final Set<Identifier> playServerBound = ConcurrentHashMap.newKeySet();
+    private final Set<Identifier> playClientBound = ConcurrentHashMap.newKeySet();
+    private final Set<Identifier> configServerBound = ConcurrentHashMap.newKeySet();
+    private final Set<Identifier> configClientBound = ConcurrentHashMap.newKeySet();
 
     @Override
     public ICNet client() {
-        return net;
+        if (!JavaLoader.INSTANCE.isClient()) {
+            return null;
+        }
+        return ClientNetHolder.INSTANCE;
     }
 
     @Override
@@ -69,15 +83,24 @@ public class FNet implements INet {
             boolean clientBound,
             boolean serverBound
     ) {
+        boolean isConfig = direction == NetSrc.Direction.CONFIGURATION;
         if (serverBound) {
-            if (direction == NetSrc.Direction.CONFIGURATION)
+            if (isConfig) {
                 PayloadTypeRegistry.serverboundConfiguration().register(type, codec);
-            else PayloadTypeRegistry.serverboundPlay().register(type, codec);
+                configServerBound.add(type.id());
+            } else {
+                PayloadTypeRegistry.serverboundPlay().register(type, codec);
+                playServerBound.add(type.id());
+            }
         }
         if (clientBound) {
-            if (direction == NetSrc.Direction.CONFIGURATION)
+            if (isConfig) {
                 PayloadTypeRegistry.clientboundConfiguration().register(type, codec);
-            else PayloadTypeRegistry.clientboundPlay().register(type, codec);
+                configClientBound.add(type.id());
+            } else {
+                PayloadTypeRegistry.clientboundPlay().register(type, codec);
+                playClientBound.add(type.id());
+            }
         }
     }
 
@@ -86,18 +109,18 @@ public class FNet implements INet {
             @NotNull CustomPacketPayload.Type<T> type,
             @NotNull NetHandler handler
     ) {
-        try {
+        if (playServerBound.contains(type.id())) {
             ServerPlayNetworking.registerGlobalReceiver(type, (payload, ctx) -> {
                 var run = handler.handle(ctx.server(), ctx.player(), null, payload);
                 if (run != null) ctx.server().execute(run);
             });
-        } catch (Exception ignored) {}
-        try {
+        }
+        if (configServerBound.contains(type.id())) {
             ServerConfigurationNetworking.registerGlobalReceiver(type, (payload, ctx) -> {
                 var run = handler.handle(ctx.server(), null, ctx.packetListener(), payload);
                 if (run != null) ctx.server().execute(run);
             });
-        } catch (Exception ignored) {}
+        }
     }
 
     @Override
@@ -105,11 +128,15 @@ public class FNet implements INet {
             @NotNull CustomPacketPayload.Type<T> type,
             @NotNull CNetHandler handler
     ) {
-        try {
-            net.registerGlobalReceiver(type, handler, NetSrc.Direction.PLAY);
-        } catch (Exception ignored) {}
-        try {
-            net.registerGlobalReceiver(type, handler, NetSrc.Direction.CONFIGURATION);
-        } catch (Exception ignored) {}
+        if (!JavaLoader.INSTANCE.isClient()) {
+            return;
+        }
+        ICNet clientNet = client();
+        if (playClientBound.contains(type.id())) {
+            clientNet.registerGlobalReceiver(type, handler, NetSrc.Direction.PLAY);
+        }
+        if (configClientBound.contains(type.id())) {
+            clientNet.registerGlobalReceiver(type, handler, NetSrc.Direction.CONFIGURATION);
+        }
     }
 }

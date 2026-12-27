@@ -32,7 +32,8 @@ public class BambooStalkBlockMixin {
     )
     private boolean springLotus$growBamboo(Level level, BlockPos targetPos, BlockState state, int flags,
                                          @Local(argsOnly = true) BlockPos pos) {
-        if (!BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, state, pos, targetPos))
+        if (!BlockSpreadEvent.EVENT.canSkip() &&
+                !BlockSpreadEvent.EVENT.invoker().onBlockSpread(level, state, pos, targetPos))
             return false;
         return level.setBlock(targetPos, state, flags);
     }

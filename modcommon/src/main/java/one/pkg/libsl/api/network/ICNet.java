@@ -16,6 +16,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Arrays;
+
 /**
  * Interface for client-side networking implementations.
  */
@@ -35,13 +37,20 @@ public interface ICNet {
     }
 
     /**
-     * Sends one or more custom packet payloads to the specified local player.
+     * Sends one or more custom packet payloads from the local player to the connected server.
      *
-     * @param player   The local player to whom the packets will be sent.
+     * @param player   The local player sending the payloads.
      * @param payloads One or more custom packet payloads to send.
      */
     default void send(LocalPlayer player, CustomPacketPayload... payloads) {
-        player.connection.send(NetUtils.makeClientbound(payloads));
+        if (payloads == null || payloads.length == 0) {
+            return;
+        }
+        if (payloads.length == 1) {
+            send(payloads[0]);
+        } else {
+            send(payloads[0], Arrays.copyOfRange(payloads, 1, payloads.length));
+        }
     }
 
     /**

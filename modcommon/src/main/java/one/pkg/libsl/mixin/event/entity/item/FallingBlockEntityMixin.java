@@ -38,6 +38,7 @@ public abstract class FallingBlockEntityMixin extends Entity {
     private static void springlotus$injectFallSetBlock(Level level, BlockPos pos, BlockState state,
                                                        CallbackInfoReturnable<FallingBlockEntity> cir,
                                                        @Local FallingBlockEntity entity) {
+        if (BlockBreakEvents.ENTITY_UPDATE.canSkip()) return;
         if (!BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(entity, level, pos, state.getFluidState().createLegacyBlock())) {
             cir.setReturnValue(entity);
         }
@@ -45,6 +46,7 @@ public abstract class FallingBlockEntityMixin extends Entity {
 
     @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z", shift = At.Shift.BEFORE), cancellable = true)
     private void springlotus$injectSetBlock(CallbackInfo ci, @Local BlockPos pos) {
+        if (BlockBreakEvents.ENTITY_UPDATE.canSkip()) return;
         if (!BlockBreakEvents.ENTITY_UPDATE.invoker().onEntityUpdate(
                 (FallingBlockEntity) (Object) this, this.level(), pos, this.blockState
         )) {
